@@ -1,0 +1,585 @@
+{% extends "base.html" %}
+
+{% block title %}Maintenance Scheduling | HydroMonitor{% endblock %}
+
+{% block extra_css %}
+<link href="https://cdn.jsdelivr.net/npm/flatpickr/dist/flatpickr.min.css" rel="stylesheet">
+<style>
+    .maintenance-card {
+        transition: all 0.2s ease;
+        border-radius: 16px;
+    }
+    
+    .maintenance-card:hover {
+        transform: translateY(-3px);
+    }
+    
+    .priority-critical { background: linear-gradient(135deg, #ef4444, #dc2626); color: white; }
+    .priority-high { background: linear-gradient(135deg, #f59e0b, #d97706); color: white; }
+    .priority-medium { background: linear-gradient(135deg, #3b82f6, #2563eb); color: white; }
+    .priority-low { background: linear-gradient(135deg, #10b981, #059669); color: white; }
+    
+    .status-scheduled { background: #3b82f6; color: white; }
+    .status-inprogress { background: #f59e0b; color: white; }
+    .status-completed { background: #10b981; color: white; }
+    .status-cancelled { background: #6b7280; color: white; }
+    .status-overdue { background: #ef4444; color: white; }
+    
+    .stats-card {
+        transition: all 0.2s ease;
+    }
+    
+    .stats-card:hover {
+        transform: translateY(-2px);
+    }
+    
+    .info-box {
+        background: rgba(59,130,246,0.1);
+        border-left: 3px solid #3b82f6;
+        padding: 12px 16px;
+        border-radius: 8px;
+    }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="row mb-4">
+    <div class="col-12">
+        <div class="d-flex justify-content-between align-items-center flex-wrap">
+            <div>
+                <h1 class="fw-bold" style="font-size: 1.8rem;">
+                    <i class="fas fa-calendar-alt me-2" style="color: #3b82f6;"></i>Maintenance Scheduling
+                </h1>
+                <p class="text-muted mb-0">Plan, schedule, and track maintenance activities</p>
+            </div>
+            <div class="text-end">
+                <div id="liveClock" class="fw-semibold"></div>
+                <small class="text-muted">
+                    <span class="live-badge-small"></span> {{ session.role }} ACCESS
+                </small>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Info Box -->
+<div class="row mb-4">
+    <div class="col-12">
+        <div class="info-box">
+            <i class="fas fa-info-circle me-2" style="color: #3b82f6;"></i>
+            <strong>Role Permissions:</strong>
+            <span class="ms-2">👑 Admin: Full control</span>
+            <span class="ms-2">🔧 Engineer: Create, start, complete</span>
+            <span class="ms-2">📋 Supervisor: Create, start, complete, cancel</span>
+            <span class="ms-2">👤 Operator: Complete only</span>
+        </div>
+    </div>
+</div>
+
+<!-- Stats Cards -->
+<div class="row mb-4 g-3" id="statsRow">
+    <div class="col-md-3">
+        <div class="card stats-card text-center p-3">
+            <i class="fas fa-tasks fa-2x" style="color: #3b82f6;"></i>
+            <h2 class="mb-0 mt-2" id="totalTasks">0</h2>
+            <small class="text-muted">Total Tasks</small>
+        </div>
+    </div>
+    <div class="col-md-3">
+        <div class="card stats-card text-center p-3">
+            <i class="fas fa-play-circle fa-2x" style="color: #f59e0b;"></i>
+            <h2 class="mb-0 mt-2" id="inProgressCount">0</h2>
+            <small class="text-muted">In Progress</small>
+        </div>
+    </div>
+    <div class="col-md-3">
+        <div class="card stats-card text-center p-3">
+            <i class="fas fa-check-circle fa-2x" style="color: #10b981;"></i>
+            <h2 class="mb-0 mt-2" id="completedCount">0</h2>
+            <small class="text-muted">Completed</small>
+        </div>
+    </div>
+    <div class="col-md-3">
+        <div class="card stats-card text-center p-3">
+            <i class="fas fa-exclamation-triangle fa-2x" style="color: #ef4444;"></i>
+            <h2 class="mb-0 mt-2" id="overdueCount">0</h2>
+            <small class="text-muted">Overdue</small>
+        </div>
+    </div>
+</div>
+
+<!-- New Schedule Button -->
+{% if session.role in ['Admin', 'Supervisor', 'Engineer'] %}
+<div class="row mb-4">
+    <div class="col-12">
+        <button class="btn btn-primary btn-lg w-100" data-bs-toggle="modal" data-bs-target="#scheduleModal">
+            <i class="fas fa-plus me-2"></i> Schedule New Maintenance
+        </button>
+    </div>
+</div>
+{% endif %}
+
+<!-- Schedules Grid -->
+<div class="row g-4" id="schedulesContainer">
+    <div class="col-12 text-center py-5">
+        <div class="spinner-border text-primary" role="status"></div>
+        <p class="mt-2 text-muted">Loading maintenance schedules...</p>
+    </div>
+</div>
+
+<!-- Schedule Modal -->
+<div class="modal fade" id="scheduleModal" tabindex="-1">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title">
+                    <i class="fas fa-plus-circle me-2" style="color: #3b82f6;"></i>Schedule Maintenance
+                </h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <form id="scheduleForm" method="POST" action="/maintenance">
+                <div class="modal-body">
+                    <div class="mb-3">
+                        <label class="form-label fw-semibold">Turbine Unit *</label>
+                        <select name="turbine_id" class="form-select" required>
+                            <option value="">Select Unit</option>
+                            <option value="1">Unit 1</option>
+                            <option value="2">Unit 2</option>
+                            <option value="3">Unit 3</option>
+                            <option value="4">Unit 4</option>
+                            <option value="5">Unit 5</option>
+                            <option value="6">Unit 6</option>
+                        </select>
+                    </div>
+                    
+                    <div class="mb-3">
+                        <label class="form-label fw-semibold">Title *</label>
+                        <input type="text" name="title" class="form-control" required placeholder="e.g., Bearing Inspection">
+                    </div>
+                    
+                    <div class="mb-3">
+                        <label class="form-label fw-semibold">Description</label>
+                        <textarea name="description" class="form-control" rows="3" placeholder="Detailed description..."></textarea>
+                    </div>
+                    
+                    <div class="row">
+                        <div class="col-6 mb-3">
+                            <label class="form-label fw-semibold">Maintenance Type</label>
+                            <select name="maintenance_type" class="form-select">
+                                <option value="Preventive">Preventive</option>
+                                <option value="Corrective">Corrective</option>
+                                <option value="Predictive">Predictive</option>
+                                <option value="Emergency">Emergency</option>
+                            </select>
+                        </div>
+                        <div class="col-6 mb-3">
+                            <label class="form-label fw-semibold">Priority</label>
+                            <select name="priority" class="form-select">
+                                <option value="Low">Low</option>
+                                <option value="Medium">Medium</option>
+                                <option value="High">High</option>
+                                <option value="Critical">Critical</option>
+                            </select>
+                        </div>
+                    </div>
+                    
+                    <div class="row">
+                        <div class="col-6 mb-3">
+                            <label class="form-label fw-semibold">Scheduled Date *</label>
+                            <input type="date" name="scheduled_date" class="form-control" required>
+                        </div>
+                        <div class="col-6 mb-3">
+                            <label class="form-label fw-semibold">Est. Duration (hours)</label>
+                            <input type="number" name="estimated_duration" class="form-control" value="4" min="0.5" step="0.5">
+                        </div>
+                    </div>
+                    
+                    <div class="mb-3">
+                        <label class="form-label fw-semibold">Assigned Team</label>
+                        <input type="text" name="assigned_team" class="form-control" placeholder="e.g., Mechanical Team A">
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
+                    <button type="submit" class="btn btn-primary">Schedule</button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+
+<script src="https://cdn.socket.io/4.5.4/socket.io.min.js"></script>
+<script>
+// ============================================
+// Global Variables
+// ============================================
+var socket = io();
+var schedules = [];
+
+// ============================================
+// Load Schedules from API
+// ============================================
+function loadSchedules() {
+    fetch('/api/maintenance/schedules')
+        .then(function(response) { return response.json(); })
+        .then(function(data) {
+            schedules = data;
+            renderSchedules();
+            updateStats();
+        })
+        .catch(function(error) {
+            console.error('Error loading schedules:', error);
+            document.getElementById('schedulesContainer').innerHTML = `
+                <div class="col-12 text-center py-5">
+                    <i class="fas fa-exclamation-triangle fa-3x text-danger mb-3"></i>
+                    <p class="text-danger">Failed to load schedules</p>
+                    <button class="btn btn-sm btn-outline-primary" onclick="loadSchedules()">Retry</button>
+                </div>
+            `;
+        });
+}
+
+// ============================================
+// Render Schedules 
+// ============================================
+function renderSchedules() {
+    var container = document.getElementById('schedulesContainer');
+    
+    if (!schedules || schedules.length === 0) {
+        container.innerHTML = `
+            <div class="col-12">
+                <div class="card text-center p-5">
+                    <i class="fas fa-calendar-day fa-4x text-muted mb-3"></i>
+                    <h4>No Maintenance Scheduled</h4>
+                    <p class="text-muted mb-4">Click "Schedule New Maintenance" to plan activities</p>
+                    ${document.querySelector('.btn-primary') ? '' : '<button class="btn btn-primary btn-lg" data-bs-toggle="modal" data-bs-target="#scheduleModal"><i class="fas fa-plus me-2"></i> Create First Schedule</button>'}
+                </div>
+            </div>
+        `;
+        return;
+    }
+    
+    var html = '';
+    var today = new Date().toISOString().split('T')[0];
+    
+    for (var i = 0; i < schedules.length; i++) {
+        var s = schedules[i];
+        var dueDate = s.scheduled_date;
+        var isOverdue = (dueDate < today && s.status !== 'Completed' && s.status !== 'Cancelled');
+        var displayStatus = isOverdue ? 'Overdue' : (s.status === 'In_Progress' ? 'In Progress' : s.status);
+        
+        var priorityClass = s.priority === 'Critical' ? 'priority-critical' : 
+                           (s.priority === 'High' ? 'priority-high' : 
+                           (s.priority === 'Medium' ? 'priority-medium' : 'priority-low'));
+        
+        var statusClass = isOverdue ? 'status-overdue' : 
+                         (s.status === 'In_Progress' ? 'status-inprogress' : 
+                         (s.status === 'Completed' ? 'status-completed' : 
+                         (s.status === 'Cancelled' ? 'status-cancelled' : 'status-scheduled')));
+        
+        var statusIcon = isOverdue ? 'exclamation-triangle' : 
+                        (s.status === 'In_Progress' ? 'play' : 
+                        (s.status === 'Completed' ? 'check' : 'clock'));
+        
+        // Format the assigned team display
+        var assignedTeam = s.assigned_team && s.assigned_team !== '' && s.assigned_team !== 'Not Assigned' ? s.assigned_team : '<span class="text-muted">Not Assigned</span>';
+        
+        // Format created by display
+        var createdBy = s.created_by_name && s.created_by_name !== '' ? s.created_by_name : 'System';
+        
+        // Format created date
+        var createdDate = s.created_at ? s.created_at : 'N/A';
+        
+        html += `
+            <div class="col-md-6 col-lg-4" id="scheduleCard${s.id}">
+                <div class="card maintenance-card h-100">
+                    <div class="card-body">
+                        <div class="d-flex justify-content-between align-items-start mb-3">
+                            <div>
+                                <span class="badge ${priorityClass} px-3 py-2">
+                                    <i class="fas fa-flag me-1"></i> ${s.priority}
+                                </span>
+                                <span class="badge ${statusClass} ms-2 px-3 py-2">
+                                    <i class="fas fa-${statusIcon} me-1"></i> ${displayStatus}
+                                </span>
+                            </div>
+                            <i class="fas fa-calendar-check fa-2x" style="color: #3b82f6;"></i>
+                        </div>
+                        
+                        <h5 class="mb-2">${escapeHtml(s.title)}</h5>
+                        <div class="mb-2">
+                            <span class="badge bg-secondary">
+                                <i class="fas fa-turbine me-1"></i> Unit ${s.turbine_id}
+                            </span>
+                            <span class="badge bg-info ms-2">
+                                <i class="fas fa-tag me-1"></i> ${s.maintenance_type || 'Preventive'}
+                            </span>
+                        </div>
+                        
+                        <p class="small text-muted mb-3">${escapeHtml((s.description || '').substring(0, 100))}${s.description && s.description.length > 100 ? '...' : ''}</p>
+                        
+                        <div class="p-3 rounded mb-3" style="background: rgba(59,130,246,0.05);">
+                            <div class="row small">
+                                <div class="col-6 mb-2">
+                                    <i class="fas fa-calendar me-1" style="color: #3b82f6;"></i>
+                                    <span class="text-muted">Due:</span>
+                                    <strong>${s.scheduled_date}</strong>
+                                    ${isOverdue ? '<span class="text-danger ms-1">(Overdue)</span>' : ''}
+                                </div>
+                                <div class="col-6 mb-2">
+                                    <i class="fas fa-clock me-1" style="color: #3b82f6;"></i>
+                                    <span class="text-muted">Duration:</span>
+                                    <strong>${s.estimated_duration_hours || 4}h</strong>
+                                </div>
+                                <div class="col-12 mb-2">
+                                    <i class="fas fa-users me-1" style="color: #3b82f6;"></i>
+                                    <span class="text-muted">Team:</span>
+                                    <strong>${assignedTeam}</strong>
+                                </div>
+                                <div class="col-12">
+                                    <i class="fas fa-user me-1" style="color: #3b82f6;"></i>
+                                    <span class="text-muted">Created by:</span>
+                                    <strong>${createdBy}</strong>
+                                    <span class="text-muted ms-2">on ${createdDate}</span>
+                                </div>
+                            </div>
+                        </div>
+                        
+                        <div class="d-flex gap-2 flex-wrap">
+                            ${s.status === 'Scheduled' && !isOverdue && (['Admin', 'Supervisor', 'Engineer'].includes('{{ session.role }}')) ? `
+                            <button class="btn btn-sm btn-outline-warning" onclick="updateStatus(${s.id}, 'start')">
+                                <i class="fas fa-play"></i> Start
+                            </button>
+                            ` : ''}
+                            
+                            ${s.status === 'In_Progress' && (['Admin', 'Supervisor', 'Engineer', 'Operator'].includes('{{ session.role }}')) ? `
+                            <button class="btn btn-sm btn-outline-success" onclick="updateStatus(${s.id}, 'complete')">
+                                <i class="fas fa-check"></i> Complete
+                            </button>
+                            ` : ''}
+                            
+                            ${(s.status === 'Scheduled' || s.status === 'In_Progress') && (['Admin', 'Supervisor'].includes('{{ session.role }}')) ? `
+                            <button class="btn btn-sm btn-outline-danger" onclick="updateStatus(${s.id}, 'cancel')">
+                                <i class="fas fa-times"></i> Cancel
+                            </button>
+                            ` : ''}
+                            
+                            ${'{{ session.role }}' === 'Admin' ? `
+                            <button class="btn btn-sm btn-outline-secondary" onclick="deleteSchedule(${s.id})">
+                                <i class="fas fa-trash"></i> Delete
+                            </button>
+                            ` : ''}
+                        </div>
+                    </div>
+                </div>
+            </div>
+        `;
+    }
+    
+    container.innerHTML = html;
+}
+
+// ============================================
+// Update Status
+// ============================================
+function updateStatus(id, action) {
+    var actionText = action === 'start' ? 'start' : action === 'complete' ? 'complete' : 'cancel';
+    var confirmMsg = 'Are you sure you want to ' + actionText + ' this task?';
+    
+    if (confirm(confirmMsg)) {
+        console.log('Updating status:', id, action);
+        
+        fetch('/maintenance/' + id + '/' + action, { 
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json'
+            }
+        })
+        .then(function(response) { return response.json(); })
+        .then(function(data) {
+            if (data.success) {
+                showToast('Success', 'Task ' + actionText + 'ed', 'success');
+                loadSchedules(); // Reload to show updated status
+            } else {
+                showToast('Error', data.error || 'Failed to update', 'danger');
+            }
+        })
+        .catch(function(error) {
+            console.error('Error:', error);
+            showToast('Error', 'Failed to update status', 'danger');
+        });
+    }
+}
+
+// ============================================
+// Delete Schedule
+// ============================================
+function deleteSchedule(id) {
+    if (confirm('⚠️ WARNING: This will permanently delete this maintenance task. This action cannot be undone. Are you sure?')) {
+        console.log('Deleting schedule:', id);
+        
+        fetch('/maintenance/' + id + '/delete', { 
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json'
+            }
+        })
+        .then(function(response) { 
+            console.log('Response status:', response.status);
+            return response.json(); 
+        })
+        .then(function(data) {
+            console.log('Response data:', data);
+            if (data.success) {
+                // Remove the card from DOM
+                var card = document.getElementById('scheduleCard' + id);
+                if (card) {
+                    card.remove();
+                }
+                showToast('Success', 'Maintenance task deleted', 'success');
+                // Reload schedules to update stats
+                loadSchedules();
+            } else {
+                showToast('Error', data.error || 'Failed to delete', 'danger');
+            }
+        })
+        .catch(function(error) {
+            console.error('Error:', error);
+            showToast('Error', 'Failed to delete schedule', 'danger');
+        });
+    }
+}
+
+// ============================================
+// Update Statistics
+// ============================================
+function updateStats() {
+    var total = schedules.length;
+    var inProgress = 0;
+    var completed = 0;
+    var overdue = 0;
+    var today = new Date().toISOString().split('T')[0];
+    
+    for (var i = 0; i < schedules.length; i++) {
+        var s = schedules[i];
+        if (s.status === 'In_Progress') inProgress++;
+        if (s.status === 'Completed') completed++;
+        if (s.scheduled_date < today && s.status !== 'Completed' && s.status !== 'Cancelled') overdue++;
+    }
+    
+    document.getElementById('totalTasks').innerText = total;
+    document.getElementById('inProgressCount').innerText = inProgress;
+    document.getElementById('completedCount').innerText = completed;
+    document.getElementById('overdueCount').innerText = overdue;
+}
+
+// ============================================
+// Helper Functions
+// ============================================
+function escapeHtml(text) {
+    if (!text) return '';
+    var div = document.createElement('div');
+    div.textContent = text;
+    return div.innerHTML;
+}
+
+function showToast(title, message, type) {
+    var toastContainer = document.getElementById('toastContainer');
+    if (!toastContainer) {
+        toastContainer = document.createElement('div');
+        toastContainer.id = 'toastContainer';
+        toastContainer.style.position = 'fixed';
+        toastContainer.style.bottom = '20px';
+        toastContainer.style.right = '20px';
+        toastContainer.style.zIndex = '1100';
+        document.body.appendChild(toastContainer);
+    }
+    
+    var toast = document.createElement('div');
+    toast.className = 'toast align-items-center text-white bg-' + (type === 'success' ? 'success' : type === 'danger' ? 'danger' : 'info') + ' border-0';
+    toast.setAttribute('role', 'alert');
+    toast.innerHTML = `
+        <div class="d-flex">
+            <div class="toast-body">
+                <strong>${title}</strong><br>
+                <small>${message}</small>
+            </div>
+            <button type="button" class="btn-close btn-close-white me-2 m-auto" data-bs-dismiss="toast"></button>
+        </div>
+    `;
+    toastContainer.appendChild(toast);
+    var bsToast = new bootstrap.Toast(toast, { autohide: true, delay: 3000 });
+    bsToast.show();
+    toast.addEventListener('hidden.bs.toast', function() { toast.remove(); });
+}
+
+// ============================================
+// Live Clock
+// ============================================
+function updateClock() {
+    var now = new Date();
+    document.getElementById('liveClock').innerHTML = now.toLocaleTimeString('en-US', { hour12: false });
+}
+setInterval(updateClock, 1000);
+updateClock();
+
+// ============================================
+// WebSocket Listeners
+// ============================================
+socket.on('connect', function() {
+    console.log('WebSocket connected - Maintenance');
+    loadSchedules();
+});
+
+socket.on('maintenance_update', function(data) {
+    if (data.action) {
+        loadSchedules();
+    }
+});
+
+// ============================================
+// Initialize
+// ============================================
+document.addEventListener('DOMContentLoaded', function() {
+    loadSchedules();
+});
+</script>
+
+<style>
+    .live-badge-small {
+        display: inline-block;
+        width: 8px;
+        height: 8px;
+        background-color: #22c55e;
+        border-radius: 50%;
+        margin-right: 6px;
+        animation: pulse-green 1.5s infinite;
+    }
+    
+    @keyframes pulse-green {
+        0%, 100% { opacity: 1; }
+        50% { opacity: 0.4; }
+    }
+    
+    .toast-container {
+        position: fixed;
+        bottom: 20px;
+        right: 20px;
+        z-index: 1100;
+    }
+    
+    .modal-content {
+        border-radius: 20px;
+    }
+    
+    .btn-primary {
+        background: linear-gradient(135deg, #3b82f6, #2563eb);
+        border: none;
+    }
+    
+    .btn-primary:hover {
+        background: linear-gradient(135deg, #2563eb, #1d4ed8);
+        transform: translateY(-1px);
+    }
+</style>
+{% endblock %}

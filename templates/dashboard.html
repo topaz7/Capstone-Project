@@ -1,0 +1,948 @@
+{% extends "base.html" %}
+
+{% block title %}Dashboard | HydroMonitor{% endblock %}
+
+{% block extra_css %}
+<style>
+    .live-badge {
+        display: inline-block;
+        width: 10px;
+        height: 10px;
+        background-color: #22c55e;
+        border-radius: 50%;
+        margin-right: 6px;
+        animation: pulse-green 1.5s infinite;
+    }
+    
+    @keyframes pulse-green {
+        0%, 100% { opacity: 1; }
+        50% { opacity: 0.4; }
+    }
+    
+    .turbine-card {
+        transition: all 0.2s ease;
+        cursor: pointer;
+        border-radius: 16px;
+    }
+    
+    .turbine-card:hover {
+        transform: translateY(-3px);
+        box-shadow: 0 8px 25px rgba(0,0,0,0.15);
+    }
+    
+    .value-updated {
+        animation: valueFlash 0.3s ease;
+    }
+    
+    @keyframes valueFlash {
+        0% { color: #3b82f6; transform: scale(1.05); }
+        100% { color: inherit; transform: scale(1); }
+    }
+    
+    .health-bar {
+        height: 6px;
+        border-radius: 10px;
+        transition: width 0.3s ease;
+    }
+    
+    .connection-status {
+        position: fixed;
+        bottom: 20px;
+        right: 20px;
+        background: rgba(0,0,0,0.8);
+        padding: 6px 12px;
+        border-radius: 20px;
+        font-size: 11px;
+        z-index: 1000;
+        backdrop-filter: blur(5px);
+        font-family: monospace;
+    }
+    
+    body.light-mode .connection-status {
+        background: white;
+        box-shadow: 0 1px 3px rgba(0,0,0,0.1);
+    }
+    
+    .info-text {
+        background: rgba(59,130,246,0.1);
+        border-left: 3px solid #3b82f6;
+        padding: 10px 15px;
+        border-radius: 8px;
+        font-size: 0.85rem;
+    }
+    
+    body.light-mode .info-text {
+        background: #eff6ff;
+    }
+    
+    body.dark-mode .info-text {
+        background: rgba(59,130,246,0.15);
+    }
+    
+    .live-clock-enhanced {
+        background: linear-gradient(135deg, #1e293b, #0f172a);
+        border-radius: 20px;
+        padding: 8px 20px;
+        text-align: center;
+        box-shadow: 0 4px 15px rgba(0,0,0,0.2);
+        border: 1px solid rgba(59,130,246,0.3);
+    }
+    
+    body.light-mode .live-clock-enhanced {
+        background: linear-gradient(135deg, #f8fafc, #e2e8f0);
+        border: 1px solid #cbd5e1;
+        box-shadow: 0 4px 15px rgba(0,0,0,0.05);
+    }
+    
+    .clock-time {
+        font-family: 'Courier New', monospace;
+        font-size: 1.5rem;
+        font-weight: 700;
+        letter-spacing: 2px;
+        color: #60a5fa;
+    }
+    
+    body.light-mode .clock-time {
+        color: #3b82f6;
+    }
+    
+    .clock-date {
+        font-size: 0.7rem;
+        color: #94a3b8;
+        margin-top: 2px;
+    }
+    
+    body.light-mode .clock-date {
+        color: #64748b;
+    }
+    
+    .clock-badge {
+        font-size: 0.65rem;
+        font-weight: 600;
+        margin-top: 4px;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        gap: 6px;
+        color: #22c55e;
+    }
+    
+    .live-dot {
+        display: inline-block;
+        width: 8px;
+        height: 8px;
+        background-color: #22c55e;
+        border-radius: 50%;
+        animation: pulse-green 1.5s infinite;
+    }
+    
+    .status-online {
+        display: inline-block;
+        width: 8px;
+        height: 8px;
+        background-color: #22c55e;
+        border-radius: 50%;
+        margin-right: 4px;
+        animation: pulse-green 1.5s infinite;
+    }
+    
+    .status-critical {
+        display: inline-block;
+        width: 8px;
+        height: 8px;
+        background-color: #ef4444;
+        border-radius: 50%;
+        margin-right: 4px;
+        animation: pulse-red 1s infinite;
+    }
+    
+    @keyframes pulse-red {
+        0%, 100% { opacity: 1; transform: scale(1); }
+        50% { opacity: 0.5; transform: scale(1.2); }
+    }
+    
+    .alerts-list {
+        max-height: 350px;
+        overflow-y: auto;
+    }
+    
+    .alert-card {
+        transition: all 0.2s ease;
+        border-radius: 12px;
+        margin-bottom: 12px;
+        border-left: 4px solid;
+    }
+    
+    .alert-card.critical { 
+        border-left-color: #ef4444; 
+        background: rgba(239,68,68,0.05); 
+    }
+    
+    .alert-card.warning { 
+        border-left-color: #f59e0b; 
+        background: rgba(245,158,11,0.05); 
+    }
+    
+    .alert-card.info { 
+        border-left-color: #3b82f6; 
+        background: rgba(59,130,246,0.05); 
+    }
+    
+    .control-panel {
+        border-top: 1px solid;
+        margin-top: 1rem;
+        padding-top: 1rem;
+    }
+    
+    body.light-mode .control-panel {
+        border-top-color: #e2e8f0;
+    }
+    
+    body.dark-mode .control-panel {
+        border-top-color: #334155;
+    }
+    
+    .time-ago {
+        font-size: 0.7rem;
+    }
+    
+    .toast-container {
+        position: fixed;
+        bottom: 20px;
+        right: 20px;
+        z-index: 1100;
+    }
+</style>
+{% endblock %}
+
+{% block content %}
+<!-- Header Row -->
+<div class="row mb-4">
+    <div class="col-12">
+        <div class="d-flex justify-content-between align-items-center flex-wrap">
+            <div>
+                <h1 class="fw-bold" style="font-size: 1.8rem;">
+                    <i class="fas fa-tachometer-alt me-2" style="color: #3b82f6;"></i>Command Center
+                </h1>
+                <p class="text-muted mb-0">Real-time turbine health monitoring</p>
+            </div>
+            <div class="text-end">
+                <div class="live-clock-enhanced">
+                    <div class="clock-time" id="clockTime">--:--:--</div>
+                    <div class="clock-date" id="clockDate">--</div>
+                    <div class="clock-badge">
+                        <span class="live-dot"></span> LIVE
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Stats Cards Row -->
+<div class="row mb-4 g-3">
+    <div class="col-md-3">
+        <div class="card text-center p-3">
+            <div class="d-flex justify-content-between align-items-center">
+                <div>
+                    <small class="text-muted">Total Turbines</small>
+                    <h3 class="mb-0">6</h3>
+                </div>
+                <div class="rounded-circle p-3" style="background: rgba(59,130,246,0.1);">
+                    <i class="fas fa-industry fa-2x" style="color: #3b82f6;"></i>
+                </div>
+            </div>
+            <div class="mt-2">
+                <span class="status-online"></span>
+                <small>All units operational</small>
+            </div>
+        </div>
+    </div>
+    
+    <div class="col-md-3">
+        <div class="card text-center p-3">
+            <div class="d-flex justify-content-between align-items-center">
+                <div>
+                    <small class="text-muted">Active Alerts</small>
+                    <h3 class="mb-0" id="activeAlertsCount">0</h3>
+                </div>
+                <div class="rounded-circle p-3" style="background: rgba(239,68,68,0.1);">
+                    <i class="fas fa-bell fa-2x" style="color: #ef4444;"></i>
+                </div>
+            </div>
+            <div class="mt-2" id="alertStatusText">
+                <span class="status-online" id="alertStatusDot"></span>
+                <small id="alertStatusMsg">No active alerts</small>
+            </div>
+        </div>
+    </div>
+    
+    <div class="col-md-3">
+        <div class="card text-center p-3">
+            <div class="d-flex justify-content-between align-items-center">
+                <div>
+                    <small class="text-muted">Pending Maintenance</small>
+                    <h3 class="mb-0" id="pendingMaintenanceCount">0</h3>
+                </div>
+                <div class="rounded-circle p-3" style="background: rgba(245,158,11,0.1);">
+                    <i class="fas fa-tools fa-2x" style="color: #f59e0b;"></i>
+                </div>
+            </div>
+            <div class="mt-2">
+                <i class="fas fa-calendar me-1"></i>
+                <small>Upcoming tasks</small>
+            </div>
+        </div>
+    </div>
+    
+    <div class="col-md-3">
+        <div class="card text-center p-3">
+            <div class="d-flex justify-content-between align-items-center">
+                <div>
+                    <small class="text-muted">Fleet Health</small>
+                    <h3 class="mb-0" id="fleetHealth">--<span style="font-size: 0.9rem;">%</span></h3>
+                </div>
+                <div class="rounded-circle p-3" style="background: rgba(34,197,94,0.1);">
+                    <i class="fas fa-chart-line fa-2x" style="color: #22c55e;"></i>
+                </div>
+            </div>
+            <div class="mt-2">
+                <div class="progress">
+                    <div class="progress-bar bg-success" id="fleetHealthBar" style="width: 0%"></div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Info Message -->
+<div class="row mb-4">
+    <div class="col-12">
+        <div class="info-text">
+            <i class="fas fa-info-circle me-2" style="color: #3b82f6;"></i>
+            <strong>How It Works:</strong> AI models analyze SCADA data in real-time. 
+            Faults are automatically detected when vibration exceeds 4.5 mm/s, temperature exceeds 85°C, 
+            or efficiency drops below 85%. The system learns from your data.
+        </div>
+    </div>
+</div>
+
+<!-- Turbine Grid Row -->
+<div class="row mb-4">
+    <div class="col-12">
+        <div class="card">
+            <div class="card-header bg-transparent d-flex justify-content-between align-items-center">
+                <h5 class="card-title mb-0"><i class="fas fa-microchip me-2" style="color: #3b82f6;"></i>Turbine Status Overview</h5>
+                <div>
+                    <button class="btn btn-sm btn-outline-secondary" onclick="refreshAllTurbines()">
+                        <i class="fas fa-sync-alt"></i> Refresh
+                    </button>
+                </div>
+            </div>
+            <div class="card-body">
+                <div class="row g-3" id="turbineGrid">
+                    {% for i in range(1, 7) %}
+                    <div class="col-md-2" id="turbineCard{{ i }}">
+                        <div class="turbine-card card h-100 text-center p-3">
+                            <div class="mb-2">
+                                <i class="fas fa-turbine fa-3x" id="turbineIcon{{ i }}" style="color: #64748b;"></i>
+                            </div>
+                            <h6 class="mb-1">Unit {{ i }}</h6>
+                            <div class="mt-2">
+                                <span class="badge bg-secondary" id="turbineBadge{{ i }}">--%</span>
+                            </div>
+                            <div class="mt-2">
+                                <small class="text-muted">Anomaly: <span id="anomalyScore{{ i }}">0.000</span></small>
+                            </div>
+                            <div class="mt-2">
+                                <div class="progress">
+                                    <div class="progress-bar health-bar" id="healthBar{{ i }}" style="width: 0%"></div>
+                                </div>
+                            </div>
+                            <div class="mt-2">
+                                <small class="text-muted" id="lastUpdate{{ i }}">--:--:--</small>
+                            </div>
+                            <a href="{{ url_for('view_anomalies', turbine_id=i) }}" class="btn btn-sm btn-outline-primary mt-2 w-100">
+                                <i class="fas fa-chart-line"></i> Details
+                            </a>
+                        </div>
+                    </div>
+                    {% endfor %}
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Live Sensor Feed Row -->
+<div class="row mb-4">
+    <div class="col-12">
+        <div class="card">
+            <div class="card-header bg-transparent">
+                <h5 class="card-title mb-0"><i class="fas fa-table me-2" style="color: #3b82f6;"></i>Live Sensor Feed</h5>
+            </div>
+            <div class="card-body p-0">
+                <div class="table-responsive">
+                    <table class="table table-hover mb-0">
+                        <thead>
+                            <tr>
+                                <th>Turbine</th>
+                                <th>Vibration (mm/s)</th>
+                                <th>Temperature (°C)</th>
+                                <th>Power (MW)</th>
+                                <th>Efficiency (%)</th>
+                                <th>Status</th>
+                                <th>Last Update</th>
+                            </tr>
+                        </thead>
+                        <tbody id="sensorTableBody">
+                            {% for i in range(1, 7) %}
+                            <tr id="sensorRow{{ i }}">
+                                <td><strong>Unit {{ i }}</strong></td>
+                                <td id="vib{{ i }}">--</td>
+                                <td id="temp{{ i }}">--</td>
+                                <td id="power{{ i }}">--</td>
+                                <td id="eff{{ i }}">--</td>
+                                <td id="status{{ i }}"><span class="badge bg-secondary">Waiting</span></td>
+                                <td id="time{{ i }}">--</td>
+                            </tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Alerts Panel Row -->
+<div class="row mb-4">
+    <div class="col-12">
+        <div class="card">
+            <div class="card-header bg-transparent d-flex justify-content-between align-items-center">
+                <h5 class="card-title mb-0">
+                    <i class="fas fa-bell me-2" style="color: #ef4444;"></i>
+                    Active Alerts
+                    <span class="badge bg-danger ms-2" id="alertCount">0</span>
+                </h5>
+                <button class="btn btn-sm btn-outline-secondary" onclick="loadAlerts()">
+                    <i class="fas fa-sync-alt"></i> Refresh
+                </button>
+            </div>
+            <div class="card-body">
+                <div id="alertsList" class="alerts-list">
+                    <div class="text-center py-4">
+                        <div class="spinner-border spinner-border-sm text-primary" role="status"></div>
+                        <p class="mt-2 text-muted small">Loading alerts...</p>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Real-time Control Panel - ROLE BASED (Admin/Engineer only) -->
+{% if session.role in ['Admin', 'Engineer'] %}
+<div class="row">
+    <div class="col-12">
+        <div class="card">
+            <div class="card-header bg-transparent">
+                <h5 class="card-title mb-0"><i class="fas fa-sliders-h me-2" style="color: #3b82f6;"></i>SCADA Simulation Control</h5>
+            </div>
+            <div class="card-body">
+                <div class="row g-3">
+                    <div class="col-md-6">
+                        <label class="form-label fw-semibold">Simulated SCADA Data</label>
+                        <div class="d-flex flex-wrap gap-2 mb-2">
+                            <button class="btn btn-sm btn-primary" onclick="startSimulation(1)">Start Unit 1</button>
+                            <button class="btn btn-sm btn-primary" onclick="startSimulation(2)">Start Unit 2</button>
+                            <button class="btn btn-sm btn-primary" onclick="startSimulation(3)">Start Unit 3</button>
+                            <button class="btn btn-sm btn-primary" onclick="startSimulation(4)">Start Unit 4</button>
+                            <button class="btn btn-sm btn-primary" onclick="startSimulation(5)">Start Unit 5</button>
+                            <button class="btn btn-sm btn-primary" onclick="startSimulation(6)">Start Unit 6</button>
+                        </div>
+                        <div class="d-flex flex-wrap gap-2">
+                            <button class="btn btn-sm btn-secondary" onclick="stopSource(1)">Stop Unit 1</button>
+                            <button class="btn btn-sm btn-secondary" onclick="stopSource(2)">Stop Unit 2</button>
+                            <button class="btn btn-sm btn-secondary" onclick="stopSource(3)">Stop Unit 3</button>
+                            <button class="btn btn-sm btn-secondary" onclick="stopSource(4)">Stop Unit 4</button>
+                            <button class="btn btn-sm btn-secondary" onclick="stopSource(5)">Stop Unit 5</button>
+                            <button class="btn btn-sm btn-secondary" onclick="stopSource(6)">Stop Unit 6</button>
+                        </div>
+                    </div>
+                    
+                    <div class="col-md-6">
+                        <label class="form-label fw-semibold">CSV Replay (Upload SCADA File)</label>
+                        <div class="input-group input-group-sm mb-2">
+                            <input type="file" class="form-control" id="csvFileInput" accept=".csv">
+                            <select class="form-select" id="csvTurbineSelect" style="width: 100px;">
+                                <option value="1">Unit 1</option>
+                                <option value="2">Unit 2</option>
+                                <option value="3">Unit 3</option>
+                                <option value="4">Unit 4</option>
+                                <option value="5">Unit 5</option>
+                                <option value="6">Unit 6</option>
+                            </select>
+                            <select class="form-select" id="csvSpeedSelect" style="width: 100px;">
+                                <option value="0.5">0.5x</option>
+                                <option value="1" selected>1x</option>
+                                <option value="2">2x</option>
+                                <option value="4">4x</option>
+                            </select>
+                            <button class="btn btn-success" onclick="uploadAndReplayCSV()">
+                                <i class="fas fa-play"></i> Start
+                            </button>
+                            <button class="btn btn-danger" onclick="stopCSVReplay()" id="stopCSVBtn" style="display: none;">
+                                <i class="fas fa-stop"></i> Stop
+                            </button>
+                        </div>
+                        <div class="small text-muted">
+                            <i class="fas fa-info-circle me-1"></i>
+                            Upload a CSV file to replay as real-time SCADA data. The AI will analyze it just like live data.
+                        </div>
+                        <div id="csvReplayStatus" class="mt-2 small" style="display: none;">
+                            <div class="alert alert-info py-1 px-2">
+                                <i class="fas fa-spinner fa-spin me-1"></i>
+                                <span id="csvStatusText">Replaying...</span>
+                                <div class="progress mt-1" style="height: 3px;">
+                                    <div class="progress-bar" id="csvProgressBar" style="width: 0%"></div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+                <div class="mt-3 pt-2 border-top">
+                    <div class="small text-muted">
+                        <i class="fas fa-microchip me-1"></i>
+                        <strong>AI Detection:</strong> Both simulation and CSV replay feed into the same AI pipeline. 
+                        Anomalies are detected automatically based on the data patterns.
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+{% endif %}
+
+<!-- Connection Status -->
+<div class="connection-status">
+    <span id="wsIndicator" class="status-online"></span>
+    <span id="wsStatus">Connecting...</span>
+    <span class="mx-1">|</span>
+    <span id="dataSourceStatus">No active source</span>
+</div>
+
+<script src="https://cdn.socket.io/4.5.4/socket.io.min.js"></script>
+<script>
+// ============================================
+// Helper: Format Human Readable Time
+// ============================================
+function formatHumanTime(timestamp) {
+    if (!timestamp) return 'Just now';
+    
+    const date = new Date(timestamp);
+    if (isNaN(date.getTime())) return 'Invalid date';
+    
+    const now = new Date();
+    const diffMs = now - date;
+    const diffSecs = Math.floor(diffMs / 1000);
+    const diffMins = Math.floor(diffMs / 60000);
+    const diffHours = Math.floor(diffMs / 3600000);
+    const diffDays = Math.floor(diffMs / 86400000);
+    
+    if (diffSecs < 60) {
+        return 'Just now';
+    } else if (diffMins < 60) {
+        return `${diffMins} minute${diffMins !== 1 ? 's' : ''} ago`;
+    } else if (diffHours < 24 && date.getDate() === now.getDate()) {
+        return `Today at ${date.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit', hour12: false })}`;
+    } else if (diffDays === 1) {
+        return `Yesterday at ${date.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit', hour12: false })}`;
+    } else if (diffDays < 7) {
+        const days = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+        return `${days[date.getDay()]} at ${date.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit', hour12: false })}`;
+    } else {
+        return date.toLocaleDateString('en-US', { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false });
+    }
+}
+
+// ============================================
+// WebSocket Connection
+// ============================================
+var socket = io();
+var currentData = {};
+
+socket.on('connect', function() {
+    console.log('✅ WebSocket connected');
+    document.getElementById('wsIndicator').className = 'status-online';
+    document.getElementById('wsStatus').innerHTML = 'Connected';
+    document.getElementById('dataSourceStatus').innerHTML = 'Ready - Click Start';
+    
+    for (var i = 1; i <= 6; i++) {
+        socket.emit('subscribe_turbine', { turbine_id: i });
+    }
+    socket.emit('subscribe_dashboard');
+});
+
+socket.on('disconnect', function() {
+    document.getElementById('wsIndicator').className = 'status-critical';
+    document.getElementById('wsStatus').innerHTML = 'Disconnected';
+});
+
+socket.on('sensor_update', function(data) {
+    var turbineId = data.turbine_id;
+    var record = data.record;
+    var prediction = data.prediction;
+    var result = data.result;
+    var timestamp = data.timestamp ? new Date(data.timestamp).toLocaleTimeString() : new Date().toLocaleTimeString();
+    
+    if (!record) return;
+    
+    currentData[turbineId] = { record, prediction, result, timestamp };
+    updateTurbineCard(turbineId, record, prediction, result, timestamp);
+    updateSensorTable(turbineId, record, result, timestamp);
+    updateFleetHealth();
+    
+    var card = document.getElementById('turbineCard' + turbineId);
+    if (card) {
+        card.classList.add('border', 'border-primary');
+        setTimeout(function() { card.classList.remove('border', 'border-primary'); }, 300);
+    }
+});
+
+// ============================================
+// Update Functions
+// ============================================
+function updateTurbineCard(turbineId, record, prediction, result, timestamp) {
+    var healthScore = prediction ? (prediction.health_score || 85) : 85;
+    var anomalyScore = prediction ? (prediction.score || 0) : 0;
+    
+    var iconColor, badgeColor;
+    if (healthScore >= 75) {
+        iconColor = '#22c55e';
+        badgeColor = 'success';
+    } else if (healthScore >= 50) {
+        iconColor = '#f59e0b';
+        badgeColor = 'warning';
+    } else {
+        iconColor = '#ef4444';
+        badgeColor = 'danger';
+    }
+    
+    var icon = document.getElementById('turbineIcon' + turbineId);
+    if (icon) icon.style.color = iconColor;
+    
+    var badge = document.getElementById('turbineBadge' + turbineId);
+    if (badge) {
+        badge.className = 'badge bg-' + badgeColor;
+        badge.innerHTML = Math.round(healthScore) + '%';
+    }
+    
+    var anomalySpan = document.getElementById('anomalyScore' + turbineId);
+    if (anomalySpan) anomalySpan.innerHTML = anomalyScore.toFixed(3);
+    
+    var healthBar = document.getElementById('healthBar' + turbineId);
+    if (healthBar) healthBar.style.width = healthScore + '%';
+    
+    var timeSpan = document.getElementById('lastUpdate' + turbineId);
+    if (timeSpan) timeSpan.innerHTML = timestamp;
+}
+
+function updateSensorTable(turbineId, record, result, timestamp) {
+    var vib = record ? record.vibration_mm_s : 0;
+    var temp = record ? record.bearing_temperature_c : 0;
+    var power = record ? record.generator_active_power_mw : 0;
+    var eff = record ? (record.turbine_efficiency || 0.9) * 100 : 0;
+    var status = result ? result.final_status : 'normal';
+    
+    document.getElementById('vib' + turbineId).innerHTML = vib.toFixed(2);
+    document.getElementById('temp' + turbineId).innerHTML = temp.toFixed(1);
+    document.getElementById('power' + turbineId).innerHTML = power.toFixed(1);
+    document.getElementById('eff' + turbineId).innerHTML = eff.toFixed(1);
+    document.getElementById('time' + turbineId).innerHTML = timestamp;
+    
+    var statusBadge = document.getElementById('status' + turbineId);
+    if (status === 'critical') {
+        statusBadge.innerHTML = '<span class="badge bg-danger">CRITICAL</span>';
+    } else if (status === 'anomaly') {
+        statusBadge.innerHTML = '<span class="badge bg-warning text-dark">ANOMALY</span>';
+    } else if (status === 'warning') {
+        statusBadge.innerHTML = '<span class="badge bg-info">WARNING</span>';
+    } else {
+        statusBadge.innerHTML = '<span class="badge bg-success">NORMAL</span>';
+    }
+}
+
+function updateFleetHealth() {
+    var totalHealth = 0;
+    var count = 0;
+    
+    for (var i = 1; i <= 6; i++) {
+        if (currentData[i] && currentData[i].prediction) {
+            totalHealth += currentData[i].prediction.health_score || 85;
+            count++;
+        }
+    }
+    
+    if (count > 0) {
+        var avgHealth = Math.round(totalHealth / count);
+        document.getElementById('fleetHealth').innerHTML = avgHealth + '<span style="font-size:0.9rem;">%</span>';
+        document.getElementById('fleetHealthBar').style.width = avgHealth + '%';
+    }
+}
+
+// ============================================
+// Control Functions
+// ============================================
+function startSimulation(turbineId) {
+    fetch('/api/realtime/start_simulated/' + turbineId, { method: 'POST' })
+        .then(response => response.json())
+        .then(data => { if (data.success) document.getElementById('dataSourceStatus').innerHTML = 'Simulating Unit ' + turbineId; })
+        .catch(error => console.error('Error:', error));
+}
+
+function stopSource(turbineId) {
+    fetch('/api/realtime/stop/' + turbineId, { method: 'POST' })
+        .then(response => response.json())
+        .then(data => { if (data.success) document.getElementById('dataSourceStatus').innerHTML = 'Stopped Unit ' + turbineId; })
+        .catch(error => console.error('Error:', error));
+}
+
+function refreshAllTurbines() {
+    for (var i = 1; i <= 6; i++) socket.emit('subscribe_turbine', { turbine_id: i });
+}
+
+// ============================================
+// CSV Replay Functions
+// ============================================
+var currentCSVTurbine = null;
+
+function uploadAndReplayCSV() {
+    var file = document.getElementById('csvFileInput').files[0];
+    var turbineId = document.getElementById('csvTurbineSelect').value;
+    var speed = document.getElementById('csvSpeedSelect').value;
+    
+    if (!file) { alert('Please select a CSV file first'); return; }
+    if (!file.name.endsWith('.csv')) { alert('Please upload a CSV file'); return; }
+    
+    var formData = new FormData();
+    formData.append('file', file);
+    formData.append('turbine_id', turbineId);
+    formData.append('speed_multiplier', speed);
+    
+    var statusDiv = document.getElementById('csvReplayStatus');
+    statusDiv.style.display = 'block';
+    document.getElementById('stopCSVBtn').style.display = 'inline-block';
+    
+    fetch('/api/realtime/upload_and_replay', { method: 'POST', body: formData })
+        .then(response => response.json())
+        .then(data => {
+            if (data.success) {
+                currentCSVTurbine = turbineId;
+                document.getElementById('csvStatusText').innerHTML = 'CSV Replay started for Unit ' + turbineId;
+                setTimeout(() => statusDiv.style.display = 'none', 3000);
+            } else {
+                document.getElementById('stopCSVBtn').style.display = 'none';
+            }
+        })
+        .catch(error => console.error('Error:', error));
+}
+
+function stopCSVReplay() {
+    if (!currentCSVTurbine) { alert('No active CSV replay'); return; }
+    fetch('/api/realtime/stop/' + currentCSVTurbine, { method: 'POST' })
+        .then(response => response.json())
+        .then(data => {
+            if (data.success) {
+                document.getElementById('stopCSVBtn').style.display = 'none';
+                currentCSVTurbine = null;
+                alert('CSV Replay stopped');
+            }
+        })
+        .catch(error => console.error('Error:', error));
+}
+
+// ============================================
+// Alert Functions with Human-Readable Time
+// ============================================
+function loadAlerts() {
+    fetch('/api/alerts')
+        .then(response => response.json())
+        .then(data => renderAlerts(data))
+        .catch(error => console.error('Error loading alerts:', error));
+}
+
+function renderAlerts(alerts) {
+    var container = document.getElementById('alertsList');
+    if (!container) return;
+    
+    document.getElementById('alertCount').innerText = alerts.length;
+    
+    if (alerts.length === 0) {
+        container.innerHTML = '<div class="text-center py-4"><i class="fas fa-check-circle fa-2x text-success mb-2"></i><p class="text-muted small">No active alerts</p><small class="text-muted">All systems normal</small></div>';
+        return;
+    }
+    
+    var html = '';
+    for (var i = 0; i < alerts.length; i++) {
+        var alert = alerts[i];
+        var riskClass = alert.risk_level === 'Critical' ? 'critical' : 
+                       (alert.risk_level === 'High' ? 'warning' : 'info');
+        var riskIcon = alert.risk_level === 'Critical' ? '🔴' : 
+                      (alert.risk_level === 'High' ? '🟠' : '🟡');
+        
+        // Get human-readable time
+        var readableTime = formatHumanTime(alert.created_at);
+        var fullTimestamp = alert.created_at ? new Date(alert.created_at).toLocaleString() : 'Unknown';
+        
+        html += `
+            <div class="alert-card ${riskClass} p-3 mb-2 rounded">
+                <div class="d-flex justify-content-between align-items-start">
+                    <div class="flex-grow-1">
+                        <div class="d-flex align-items-center gap-2 flex-wrap mb-1">
+                            <span class="fw-bold">${riskIcon} ${alert.alert_type || 'Alert'}</span>
+                            <span class="badge ${alert.status === 'New' ? 'bg-danger' : 'bg-warning'}">${alert.status || 'New'}</span>
+                            <span class="badge ${riskClass === 'critical' ? 'bg-danger' : riskClass === 'warning' ? 'bg-warning' : 'bg-info'}">Risk: ${alert.risk_level || 'Medium'}</span>
+                        </div>
+                        <div class="small mb-1">
+                            <i class="fas fa-turbine me-1"></i> Turbine Unit ${alert.turbine_id}
+                            <span class="mx-1">•</span>
+                            <i class="fas fa-clock me-1"></i> <span title="${fullTimestamp}">${readableTime}</span>
+                        </div>
+                        <p class="small mb-2">${alert.message || 'No details available'}</p>
+                        ${alert.recommended_action ? `<div class="alert alert-info py-1 px-2 mb-2 small"><i class="fas fa-lightbulb me-1"></i> <strong>Recommended:</strong> ${alert.recommended_action}</div>` : ''}
+                        <div class="d-flex flex-wrap gap-2">
+                            ${alert.status === 'New' ? `<button class="btn btn-sm btn-outline-primary" onclick="acknowledgeAlert(${alert.id})"><i class="fas fa-check"></i> Acknowledge</button>` : ''}
+                            ${'{{ session.role }}' === 'Admin' && alert.status !== 'Resolved' && alert.status !== 'False_Positive' ? `<button class="btn btn-sm btn-outline-success" onclick="clearAlert(${alert.id})"><i class="fas fa-check-double"></i> Clear</button>` : ''}
+                            <a href="/alerts/history" class="btn btn-sm btn-outline-secondary"><i class="fas fa-archive"></i> View Archive</a>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        `;
+    }
+    container.innerHTML = html;
+}
+
+function clearAlert(alertId) {
+    if (confirm('Clear this alert? It will be marked as resolved.')) {
+        fetch(`/api/alerts/clear/${alertId}`, { method: 'POST' })
+            .then(response => response.json())
+            .then(data => {
+                if (data.success) {
+                    loadAlerts();
+                    showNotification('Alert Cleared', 'The alert has been resolved', 'success');
+                } else {
+                    showNotification('Error', data.message || 'Failed to clear alert', 'error');
+                }
+            })
+            .catch(error => {
+                console.error('Error:', error);
+                showNotification('Error', 'Failed to clear alert', 'error');
+            });
+    }
+}
+
+function acknowledgeAlert(alertId) {
+    fetch('/api/alert/' + alertId + '/acknowledge', { method: 'POST' })
+        .then(response => response.json())
+        .then(data => { 
+            if (data.success) {
+                loadAlerts();
+                showNotification('Alert Acknowledged', 'Alert has been acknowledged', 'success');
+            }
+        })
+        .catch(error => console.error('Error:', error));
+}
+
+function showNotification(title, message, type) {
+    var toastContainer = document.getElementById('toastContainer');
+    if (!toastContainer) {
+        toastContainer = document.createElement('div');
+        toastContainer.id = 'toastContainer';
+        toastContainer.className = 'toast-container';
+        document.body.appendChild(toastContainer);
+    }
+    
+    var toast = document.createElement('div');
+    toast.className = `toast align-items-center text-white bg-${type === 'success' ? 'success' : type === 'error' ? 'danger' : 'info'} border-0`;
+    toast.setAttribute('role', 'alert');
+    toast.innerHTML = `
+        <div class="d-flex">
+            <div class="toast-body">
+                <strong>${title}</strong><br>
+                <small>${message}</small>
+            </div>
+            <button type="button" class="btn-close btn-close-white me-2 m-auto" data-bs-dismiss="toast"></button>
+        </div>
+    `;
+    toastContainer.appendChild(toast);
+    var bsToast = new bootstrap.Toast(toast, { autohide: true, delay: 3000 });
+    bsToast.show();
+    toast.addEventListener('hidden.bs.toast', () => toast.remove());
+}
+
+// ============================================
+// Load Real Stats on Page Load
+// ============================================
+function loadRealStats() {
+    // Active alerts count
+    fetch('/api/alerts')
+        .then(res => res.json())
+        .then(data => {
+            var activeCount = data.filter(a => a.status === 'New' || a.status === 'Acknowledged').length;
+            document.getElementById('activeAlertsCount').innerText = activeCount;
+            var dot = document.getElementById('alertStatusDot');
+            var msg = document.getElementById('alertStatusMsg');
+            if (activeCount > 0) {
+                dot.className = 'status-critical';
+                msg.innerHTML = activeCount + ' alert(s) require attention';
+                msg.className = 'text-danger';
+            } else {
+                dot.className = 'status-online';
+                msg.innerHTML = 'No active alerts';
+                msg.className = 'text-muted';
+            }
+        })
+        .catch(err => console.error('Error loading alerts:', err));
+    
+    // Pending maintenance
+    fetch('/api/maintenance/schedules')
+        .then(res => res.json())
+        .then(data => {
+            var pending = Array.isArray(data) ? data.filter(s => s.status === 'Scheduled' || s.status === 'In_Progress').length : 0;
+            document.getElementById('pendingMaintenanceCount').innerText = pending;
+        })
+        .catch(err => console.error('Error loading maintenance:', err));
+    
+    // Fleet health
+    fetch('/api/stats/summary')
+        .then(res => res.json())
+        .then(data => {
+            var health = data.avg_health || 85;
+            document.getElementById('fleetHealth').innerHTML = health + '<span style="font-size:0.9rem;">%</span>';
+            document.getElementById('fleetHealthBar').style.width = health + '%';
+        })
+        .catch(err => console.error('Error loading fleet health:', err));
+}
+
+// ============================================
+// Live Clock
+// ============================================
+function updateEnhancedClock() {
+    const now = new Date();
+    document.getElementById('clockTime').innerHTML = now.toLocaleTimeString('en-US', { hour12: false });
+    document.getElementById('clockDate').innerHTML = now.toLocaleDateString('en-US', { weekday: 'short', year: 'numeric', month: 'short', day: 'numeric' });
+}
+setInterval(updateEnhancedClock, 1000);
+updateEnhancedClock();
+
+// ============================================
+// Initialize
+// ============================================
+loadAlerts();
+loadRealStats();
+setInterval(loadAlerts, 30000);
+setInterval(loadRealStats, 30000);
+</script>
+{% endblock %}

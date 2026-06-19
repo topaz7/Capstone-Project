@@ -1,0 +1,592 @@
+{% extends "base.html" %}
+
+{% block title %}Maintenance Recommendations | HydroMonitor{% endblock %}
+
+{% block extra_css %}
+<style>
+    .recommendation-card {
+        transition: all 0.2s ease;
+        border-radius: 16px;
+    }
+    
+    .recommendation-card:hover {
+        transform: translateY(-3px);
+    }
+    
+    .priority-critical {
+        background: linear-gradient(135deg, #ef4444, #dc2626);
+        color: white;
+    }
+    
+    .priority-high {
+        background: linear-gradient(135deg, #f59e0b, #d97706);
+        color: white;
+    }
+    
+    .priority-medium {
+        background: linear-gradient(135deg, #3b82f6, #2563eb);
+        color: white;
+    }
+    
+    .priority-low {
+        background: linear-gradient(135deg, #10b981, #059669);
+        color: white;
+    }
+    
+    .confidence-high { color: #10b981; }
+    .confidence-medium { color: #f59e0b; }
+    .confidence-low { color: #ef4444; }
+    
+    .live-badge-small {
+        display: inline-block;
+        width: 8px;
+        height: 8px;
+        background-color: #22c55e;
+        border-radius: 50%;
+        margin-right: 6px;
+        animation: pulse-green 1.5s infinite;
+    }
+    
+    @keyframes pulse-green {
+        0%, 100% { opacity: 1; }
+        50% { opacity: 0.4; }
+    }
+    
+    .info-box {
+        background: rgba(59,130,246,0.1);
+        border-left: 3px solid #3b82f6;
+        padding: 12px 16px;
+        border-radius: 8px;
+    }
+    
+    .filter-active {
+        background: #3b82f6 !important;
+        color: white !important;
+        border-color: #3b82f6 !important;
+    }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="row mb-4">
+    <div class="col-12">
+        <div class="d-flex justify-content-between align-items-center flex-wrap">
+            <div>
+                <h1 class="fw-bold" style="font-size: 1.8rem;">
+                    <i class="fas fa-tools me-2" style="color: #3b82f6;"></i>AI Maintenance Recommendations
+                </h1>
+                <p class="text-muted mb-0">Intelligent maintenance suggestions generated from AI anomaly detection</p>
+            </div>
+            <div class="text-end">
+                <div id="liveClock" class="fw-semibold"></div>
+                <small class="text-muted">
+                    <span class="live-badge-small"></span> AI ACTIVE
+                </small>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- How it works info -->
+<div class="row mb-4">
+    <div class="col-12">
+        <div class="info-box">
+            <i class="fas fa-brain me-2" style="color: #3b82f6;"></i>
+            <strong>How AI Generates Recommendations:</strong> 
+            The system analyzes anomaly patterns from all 6 turbines. When the same fault type appears multiple times 
+            (e.g., 3+ bearing faults in 14 days), it automatically generates a maintenance recommendation 
+            with priority level and suggested action.
+        </div>
+    </div>
+</div>
+
+<!-- Stats Summary -->
+<div class="row mb-4 g-3">
+    <div class="col-md-3">
+        <div class="card text-center p-3">
+            <i class="fas fa-list fa-2x" style="color: #3b82f6;"></i>
+            <h2 class="mb-0 mt-2" id="pendingCount">{{ recommendations|length }}</h2>
+            <small class="text-muted">Pending Recommendations</small>
+        </div>
+    </div>
+    <div class="col-md-3">
+        <div class="card text-center p-3">
+            <i class="fas fa-exclamation-triangle fa-2x" style="color: #ef4444;"></i>
+            <h2 class="mb-0 mt-2" id="criticalCount">0</h2>
+            <small class="text-muted">Critical Priority</small>
+        </div>
+    </div>
+    <div class="col-md-3">
+        <div class="card text-center p-3">
+            <i class="fas fa-chart-line fa-2x" style="color: #f59e0b;"></i>
+            <h2 class="mb-0 mt-2" id="highCount">0</h2>
+            <small class="text-muted">High Priority</small>
+        </div>
+    </div>
+    <div class="col-md-3">
+        <div class="card text-center p-3">
+            <i class="fas fa-check-circle fa-2x" style="color: #10b981;"></i>
+            <h2 class="mb-0 mt-2" id="approvedCount">0</h2>
+            <small class="text-muted">Approved This Month</small>
+        </div>
+    </div>
+</div>
+
+<!-- ============================================ -->
+<!-- FILTER SECTION - Simple Dropdown Filters Only -->
+<!-- ============================================ -->
+<div class="row mb-4">
+    <div class="col-12">
+        <div class="card p-3">
+            <div class="row g-3 align-items-center">
+                <div class="col-md-2">
+                    <label class="form-label mb-0 fw-semibold">
+                        <i class="fas fa-filter me-1"></i> Filters:
+                    </label>
+                </div>
+                <div class="col-md-3">
+                    <select class="form-select" id="filterTurbine">
+                        <option value="all">All Turbines (1-6)</option>
+                        <option value="1">⚡ Turbine Unit 1</option>
+                        <option value="2">⚡ Turbine Unit 2</option>
+                        <option value="3">⚡ Turbine Unit 3</option>
+                        <option value="4">⚡ Turbine Unit 4</option>
+                        <option value="5">⚡ Turbine Unit 5</option>
+                        <option value="6">⚡ Turbine Unit 6</option>
+                    </select>
+                </div>
+                <div class="col-md-3">
+                    <select class="form-select" id="filterPriority">
+                        <option value="all">All Priorities</option>
+                        <option value="critical">🔴 Critical</option>
+                        <option value="high">🟠 High</option>
+                        <option value="medium">🔵 Medium</option>
+                        <option value="low">🟢 Low</option>
+                    </select>
+                </div>
+                <div class="col-md-2">
+                    <select class="form-select" id="filterConfidence">
+                        <option value="all">All Confidence</option>
+                        <option value="high">📊 High (>70%)</option>
+                        <option value="medium">📊 Medium (50-70%)</option>
+                        <option value="low">📊 Low (<50%)</option>
+                    </select>
+                </div>
+                <div class="col-md-2">
+                    <button class="btn btn-outline-secondary w-100" id="clearFilters">
+                        <i class="fas fa-eraser me-1"></i> Clear Filters
+                    </button>
+                </div>
+            </div>
+            <div class="row mt-3">
+                <div class="col-12 text-end">
+                    <span class="text-muted" id="filterResultCount">
+                        <i class="fas fa-chart-bar me-1"></i> Showing <span id="visibleCount">0</span> recommendations
+                    </span>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Generate Button - Only visible to Admin/Engineer -->
+{% if session.role in ['Admin', 'Engineer'] %}
+<div class="row mb-4">
+    <div class="col-12">
+        <form method="POST" action="/generate-recommendations" id="generateForm">
+            <button type="submit" class="btn btn-primary btn-lg w-100">
+                <i class="fas fa-sync-alt me-2"></i> Generate Recommendations from Recent Anomalies
+            </button>
+        </form>
+    </div>
+</div>
+{% endif %}
+
+<!-- Recommendations Grid -->
+<div class="row g-4" id="recommendationsContainer">
+    {% if recommendations %}
+        {% for rec in recommendations|sort(attribute='created_at', reverse=true) %}
+        <div class="col-md-6 col-lg-4" id="recCard{{ rec.id }}" data-turbine="{{ rec.turbine_id }}" 
+             data-priority="{{ rec.priority|lower }}" data-confidence="{{ rec.confidence_score }}"
+             data-date="{{ rec.created_at.isoformat() if rec.created_at else '' }}">
+            <div class="card recommendation-card h-100">
+                <div class="card-body">
+                    <!-- Header -->
+                    <div class="d-flex justify-content-between align-items-start mb-3">
+                        <div>
+                            <span class="badge priority-{{ rec.priority|lower }} px-3 py-2">
+                                <i class="fas fa-flag me-1"></i> {{ rec.priority }} Priority
+                            </span>
+                        </div>
+                        <div class="text-end">
+                            <i class="fas fa-robot fa-2x" style="color: #3b82f6;"></i>
+                        </div>
+                    </div>
+                    
+                    <!-- Title -->
+                    <h5 class="mb-2">
+                        <i class="fas fa-turbine me-1" style="color: #f59e0b;"></i>
+                        Turbine Unit {{ rec.turbine_id }}
+                    </h5>
+                    
+                    <!-- Recommendation Text -->
+                    <p class="mb-3">{{ rec.recommendation_text }}</p>
+                    
+                    <!-- Reason Box -->
+                    <div class="p-3 rounded mb-3" style="background: rgba(59,130,246,0.1);">
+                        <small class="text-muted"><i class="fas fa-brain me-1"></i> AI Analysis:</small>
+                        <p class="mb-0 small">{{ rec.reason }}</p>
+                    </div>
+                    
+                    <!-- Metrics Row -->
+                    <div class="row mb-3">
+                        <div class="col-6">
+                            <div class="text-center">
+                                <small class="text-muted">Confidence</small>
+                                <div class="fw-bold confidence-{{ 'high' if rec.confidence_score >= 0.7 else 'medium' if rec.confidence_score >= 0.5 else 'low' }}">
+                                    {{ "%.0f"|format(rec.confidence_score * 100) }}%
+                                </div>
+                                <div class="progress mt-1" style="height: 3px;">
+                                    <div class="progress-bar bg-{{ 'success' if rec.confidence_score >= 0.7 else 'warning' if rec.confidence_score >= 0.5 else 'danger' }}" 
+                                         style="width: {{ rec.confidence_score * 100 }}%"></div>
+                                </div>
+                            </div>
+                        </div>
+                        <div class="col-6">
+                            <div class="text-center">
+                                <small class="text-muted">Status</small>
+                                <div class="fw-bold">
+                                    {% if rec.status == 'approved' %}
+                                    <span class="text-success">✅ Approved</span>
+                                    {% elif rec.status == 'rejected' %}
+                                    <span class="text-danger">❌ Rejected</span>
+                                    {% elif rec.status == 'scheduled' %}
+                                    <span class="text-info">📅 Scheduled</span>
+                                    {% else %}
+                                    <span class="text-warning">⏳ Pending</span>
+                                    {% endif %}
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                    
+                    <!-- Suggested Action -->
+                    <div class="mb-3">
+                        <small class="text-muted"><i class="fas fa-wrench me-1"></i> Suggested Action:</small>
+                        <div class="fw-bold text-info">{{ rec.suggested_action or 'Full Inspection' }}</div>
+                    </div>
+                    
+                    <!-- Action Buttons - Role Based -->
+                    <div class="d-flex gap-2 mt-3">
+                        <!-- Approve & Schedule - Admin, Supervisor, Manager can approve -->
+                        {% if session.role in ['Admin', 'Supervisor', 'Manager'] and rec.status == 'pending' %}
+                        <button class="btn btn-success btn-sm flex-grow-1" onclick="approveAndSchedule({{ rec.id }})">
+                            <i class="fas fa-check me-1"></i> Approve & Schedule
+                        </button>
+                        {% endif %}
+                        
+                        <!-- Reject - Admin, Supervisor, Engineer can reject -->
+                        {% if session.role in ['Admin', 'Supervisor', 'Engineer'] and rec.status == 'pending' %}
+                        <button class="btn btn-outline-danger btn-sm" onclick="rejectRecommendation({{ rec.id }})">
+                            <i class="fas fa-times"></i>
+                        </button>
+                        {% endif %}
+                        
+                        <!-- Details - Everyone can view -->
+                        <button class="btn btn-outline-info btn-sm" data-bs-toggle="modal" data-bs-target="#detailsModal{{ rec.id }}">
+                            <i class="fas fa-info-circle"></i>
+                        </button>
+                    </div>
+                    
+                    <!-- Footer -->
+                    <div class="mt-3 pt-2 border-top">
+                        <small class="text-muted">
+                            <i class="fas fa-calendar-alt me-1"></i>
+                            Generated: {{ rec.created_at.strftime('%Y-%m-%d %H:%M') if rec.created_at else 'N/A' }}
+                        </small>
+                    </div>
+                </div>
+            </div>
+        </div>
+        
+        <!-- Details Modal -->
+        <div class="modal fade" id="detailsModal{{ rec.id }}" tabindex="-1">
+            <div class="modal-dialog modal-dialog-centered">
+                <div class="modal-content">
+                    <div class="modal-header">
+                        <h5 class="modal-title">
+                            <i class="fas fa-clipboard-list me-2" style="color: #3b82f6;"></i>
+                            Recommendation Details
+                        </h5>
+                        <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+                    </div>
+                    <div class="modal-body">
+                        <div class="mb-3">
+                            <label class="fw-bold">Turbine Unit</label>
+                            <div>{{ rec.turbine_id }}</div>
+                        </div>
+                        <div class="mb-3">
+                            <label class="fw-bold">Priority Level</label>
+                            <div><span class="badge priority-{{ rec.priority|lower }}">{{ rec.priority }}</span></div>
+                        </div>
+                        <div class="mb-3">
+                            <label class="fw-bold">AI Confidence Score</label>
+                            <div>{{ "%.1f"|format(rec.confidence_score * 100) }}%</div>
+                            <div class="progress mt-1" style="height: 5px;">
+                                <div class="progress-bar bg-{{ 'success' if rec.confidence_score >= 0.7 else 'warning' if rec.confidence_score >= 0.5 else 'danger' }}" 
+                                     style="width: {{ rec.confidence_score * 100 }}%"></div>
+                            </div>
+                        </div>
+                        <div class="mb-3">
+                            <label class="fw-bold">Recommendation</label>
+                            <div class="p-2 rounded" style="background: rgba(59,130,246,0.1);">
+                                {{ rec.recommendation_text }}
+                            </div>
+                        </div>
+                        <div class="mb-3">
+                            <label class="fw-bold">AI Reasoning</label>
+                            <div class="p-2 rounded" style="background: rgba(0,0,0,0.05);">
+                                {{ rec.reason }}
+                            </div>
+                        </div>
+                        <div class="mb-3">
+                            <label class="fw-bold">Suggested Action</label>
+                            <div><i class="fas fa-wrench me-1"></i> {{ rec.suggested_action or 'Full Inspection' }}</div>
+                        </div>
+                        <div class="row">
+                            
+                            <div class="col-6">
+                                <label class="fw-bold">Generated</label>
+                                <div>{{ rec.created_at.strftime('%Y-%m-%d %H:%M') if rec.created_at else 'N/A' }}</div>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="modal-footer">
+                        {% if session.role in ['Admin', 'Supervisor', 'Manager'] and rec.status == 'pending' %}
+                        <button class="btn btn-success" onclick="approveAndSchedule({{ rec.id }})" data-bs-dismiss="modal">
+                            <i class="fas fa-check me-1"></i> Approve & Schedule
+                        </button>
+                        {% endif %}
+                        <button class="btn btn-secondary" data-bs-dismiss="modal">Close</button>
+                    </div>
+                </div>
+            </div>
+        </div>
+        {% endfor %}
+    {% else %}
+        <div class="col-12">
+            <div class="card text-center p-5">
+                <i class="fas fa-check-circle fa-4x text-success mb-3"></i>
+                <h4>No Pending Recommendations</h4>
+                <p class="text-muted mb-4">All systems are operating within normal parameters.</p>
+                {% if session.role in ['Admin', 'Engineer'] %}
+                <form method="POST" action="/generate-recommendations">
+                    <button type="submit" class="btn btn-primary btn-lg">
+                        <i class="fas fa-sync-alt me-2"></i> Generate Recommendations
+                    </button>
+                </form>
+                {% endif %}
+                <div class="mt-3">
+                    <small class="text-muted">AI will analyze recent anomalies and generate maintenance suggestions</small>
+                </div>
+            </div>
+        </div>
+    {% endif %}
+</div>
+
+<script src="https://cdn.socket.io/4.5.4/socket.io.min.js"></script>
+<script>
+// ============================================
+// WebSocket for Real-time Updates
+// ============================================
+var socket = io();
+
+socket.on('connect', function() {
+    console.log('WebSocket connected - Recommendations');
+});
+
+socket.on('recommendation_update', function(data) {
+    if (data.action === 'new' || data.action === 'update') {
+        location.reload();
+    }
+});
+
+// ============================================
+// RECOMMENDATION FILTERING SYSTEM
+// ============================================
+
+function filterRecommendations() {
+    const turbine = document.getElementById('filterTurbine').value;
+    const priority = document.getElementById('filterPriority').value;
+    const confidence = document.getElementById('filterConfidence').value;
+    
+    const cards = document.querySelectorAll('[id^="recCard"]');
+    let visibleCount = 0;
+    let criticalCount = 0;
+    let highCount = 0;
+    
+    cards.forEach(card => {
+        let show = true;
+        
+        // Extract data from card
+        const badge = card.querySelector('.badge');
+        const badgeText = badge ? badge.innerText.toLowerCase() : '';
+        
+        // Get confidence value
+        let confidenceValue = 0;
+        const confidenceElem = card.querySelector('[class*="confidence-"]');
+        if (confidenceElem) {
+            const confText = confidenceElem.innerText;
+            const match = confText.match(/(\d+)%/);
+            if (match) confidenceValue = parseInt(match[1]) / 100;
+        }
+        
+        // Get turbine from data attribute
+        const turbineValue = card.getAttribute('data-turbine');
+        
+        // Filter by Turbine
+        if (show && turbine !== 'all') {
+            if (turbineValue != turbine) show = false;
+        }
+        
+        // Filter by Priority
+        if (show && priority !== 'all') {
+            if (!badgeText.includes(priority)) show = false;
+        }
+        
+        // Filter by Confidence
+        if (show && confidence !== 'all') {
+            if (confidence === 'high' && confidenceValue < 0.7) show = false;
+            if (confidence === 'medium' && (confidenceValue < 0.5 || confidenceValue >= 0.7)) show = false;
+            if (confidence === 'low' && confidenceValue >= 0.5) show = false;
+        }
+        
+        // Show/hide card
+        if (show) {
+            card.style.display = '';
+            visibleCount++;
+            
+            // Count visible priorities
+            if (badgeText.includes('critical')) criticalCount++;
+            if (badgeText.includes('high')) highCount++;
+        } else {
+            card.style.display = 'none';
+        }
+    });
+    
+    // Update stats based on visible cards
+    document.getElementById('pendingCount').innerText = visibleCount;
+    document.getElementById('criticalCount').innerText = criticalCount;
+    document.getElementById('highCount').innerText = highCount;
+    document.getElementById('visibleCount').innerText = visibleCount;
+    
+    // Show no results message if needed
+    let noResultsMsg = document.getElementById('noResultsMessage');
+    if (visibleCount === 0 && cards.length > 0) {
+        if (!noResultsMsg) {
+            const container = document.getElementById('recommendationsContainer');
+            noResultsMsg = document.createElement('div');
+            noResultsMsg.id = 'noResultsMessage';
+            noResultsMsg.className = 'col-12';
+            noResultsMsg.innerHTML = `
+                <div class="card text-center p-5">
+                    <i class="fas fa-filter fa-4x text-muted mb-3"></i>
+                    <h5>No matching recommendations</h5>
+                    <p class="text-muted">Try changing your filter criteria</p>
+                    <button class="btn btn-outline-primary" id="clearAllFiltersBtn">
+                        <i class="fas fa-eraser me-1"></i> Clear All Filters
+                    </button>
+                </div>
+            `;
+            container.appendChild(noResultsMsg);
+            
+            document.getElementById('clearAllFiltersBtn').addEventListener('click', function() {
+                clearAllFilters();
+            });
+        }
+    } else if (noResultsMsg) {
+        noResultsMsg.remove();
+    }
+}
+
+function clearAllFilters() {
+    document.getElementById('filterTurbine').value = 'all';
+    document.getElementById('filterPriority').value = 'all';
+    document.getElementById('filterConfidence').value = 'all';
+    filterRecommendations();
+}
+
+// ============================================
+// ACTION FUNCTIONS
+// ============================================
+function approveAndSchedule(id) {
+    if (confirm('Approve this recommendation and create a maintenance schedule?')) {
+        fetch('/api/recommendation/' + id + '/approve', { method: 'POST' })
+            .then(function(response) { return response.json(); })
+            .then(function(data) {
+                if (data.success) {
+                    window.location.href = '/maintenance';
+                } else {
+                    alert('Error: ' + (data.error || 'Unknown error'));
+                }
+            })
+            .catch(function(error) {
+                console.error('Error:', error);
+                alert('Failed to approve recommendation');
+            });
+    }
+}
+
+function rejectRecommendation(id) {
+    if (confirm('Reject this recommendation?')) {
+        fetch('/api/recommendation/' + id + '/reject', { method: 'POST' })
+            .then(function(response) { return response.json(); })
+            .then(function(data) {
+                if (data.success) {
+                    var card = document.getElementById('recCard' + id);
+                    if (card) card.remove();
+                    filterRecommendations();
+                } else {
+                    alert('Error: ' + (data.error || 'Unknown error'));
+                }
+            })
+            .catch(function(error) {
+                console.error('Error:', error);
+                alert('Failed to reject recommendation');
+            });
+    }
+}
+
+// ============================================
+// LIVE CLOCK
+// ============================================
+function updateClock() {
+    var now = new Date();
+    var options = { hour12: false, hour: '2-digit', minute: '2-digit', second: '2-digit' };
+    document.getElementById('liveClock').innerHTML = now.toLocaleTimeString('en-US', options);
+}
+setInterval(updateClock, 1000);
+updateClock();
+
+// ============================================
+// INITIALIZE
+// ============================================
+document.addEventListener('DOMContentLoaded', function() {
+    // Add filter event listeners
+    const filterElements = ['filterTurbine', 'filterPriority', 'filterConfidence'];
+    filterElements.forEach(id => {
+        const el = document.getElementById(id);
+        if (el) el.addEventListener('change', filterRecommendations);
+    });
+    
+    // Clear filters button
+    const clearFilters = document.getElementById('clearFilters');
+    if (clearFilters) {
+        clearFilters.addEventListener('click', clearAllFilters);
+    }
+    
+    // Initialize stats
+    filterRecommendations();
+});
+</script>
+{% endblock %}

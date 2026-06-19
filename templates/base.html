@@ -1,0 +1,357 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>{% block title %}Hydropower CMS{% endblock %} | Karuma HPP</title>
+    
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0-alpha1/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
+    
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        
+        body {
+            font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+            transition: background-color 0.2s ease, color 0.2s ease;
+        }
+        
+        /* LIGHT MODE */
+        body.light-mode {
+            background-color: #f5f7fa;
+            color: #1e293b;
+        }
+        body.light-mode .navbar {
+            background: white !important;
+            box-shadow: 0 1px 3px rgba(0,0,0,0.05);
+            border-bottom: 1px solid #e2e8f0;
+        }
+        body.light-mode .navbar-brand { color: #0f172a !important; }
+        body.light-mode .nav-link { color: #475569 !important; }
+        body.light-mode .nav-link:hover, body.light-mode .nav-link.active { color: #3b82f6 !important; }
+        body.light-mode .dropdown-menu { background: white; border: 1px solid #e2e8f0; }
+        body.light-mode .dropdown-item { color: #1e293b; }
+        body.light-mode .dropdown-item:hover { background: #f1f5f9; }
+        body.light-mode .card { background: white; border: 1px solid #e2e8f0; }
+        body.light-mode .text-muted { color: #64748b !important; }
+        body.light-mode .table { background: white; }
+        body.light-mode .table thead th { background: #f8fafc; color: #1e293b; }
+        
+        /* DARK MODE */
+        body.dark-mode {
+            background-color: #0f172a;
+            color: #e2e8f0;
+        }
+        body.dark-mode .navbar {
+            background: #1e293b !important;
+            border-bottom: 1px solid #334155;
+        }
+        body.dark-mode .navbar-brand { color: #60a5fa !important; }
+        body.dark-mode .nav-link { color: #94a3b8 !important; }
+        body.dark-mode .nav-link:hover, body.dark-mode .nav-link.active { color: #60a5fa !important; }
+        body.dark-mode .dropdown-menu { background: #1e293b; border: 1px solid #334155; }
+        body.dark-mode .dropdown-item { color: #e2e8f0; }
+        body.dark-mode .dropdown-item:hover { background: #334155; }
+        body.dark-mode .card { background: #1e293b; border: 1px solid #334155; }
+        body.dark-mode .table { background: #1e293b; }
+        body.dark-mode .table thead th { background: #0f172a; color: #e2e8f0; }
+        
+        /* COMMON */
+        .navbar {
+            padding: 0.75rem 1.5rem;
+            transition: all 0.2s ease;
+            z-index: 1030;
+        }
+        .navbar-brand {
+            font-weight: 700;
+            font-size: 1.4rem;
+        }
+        .nav-link {
+            font-weight: 500;
+            margin: 0 4px;
+            padding: 8px 16px !important;
+            border-radius: 8px;
+        }
+        .card {
+            border-radius: 16px;
+            transition: transform 0.2s, box-shadow 0.2s;
+        }
+        .card:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 8px 25px rgba(0,0,0,0.1);
+        }
+        
+        /* No navbar clock - removed */
+        
+        /* Theme Toggle */
+        .theme-toggle {
+            background: transparent;
+            border: 1px solid #cbd5e1;
+            border-radius: 40px;
+            padding: 6px 14px;
+            cursor: pointer;
+            transition: all 0.2s;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            font-size: 0.9rem;
+        }
+        body.light-mode .theme-toggle { border-color: #cbd5e1; color: #1e293b; }
+        body.dark-mode .theme-toggle { border-color: #475569; color: #e2e8f0; }
+        
+        main { min-height: calc(100vh - 140px); padding-top: 10px; }
+        footer {
+            text-align: center;
+            padding: 1.5rem;
+            margin-top: 2rem;
+            border-top: 1px solid;
+            font-size: 0.85rem;
+        }
+        body.light-mode footer { border-top-color: #e2e8f0; color: #64748b; }
+        body.dark-mode footer { border-top-color: #334155; color: #64748b; }
+        
+        /* Flash messages */
+        .flash-message {
+            position: fixed;
+            top: 80px;
+            right: 20px;
+            z-index: 9999;
+            min-width: 320px;
+            animation: slideInRight 0.3s ease;
+        }
+        @keyframes slideInRight {
+            from { opacity: 0; transform: translateX(100px); }
+            to { opacity: 1; transform: translateX(0); }
+        }
+        
+        /* Status indicators */
+        .status-online {
+            display: inline-block;
+            width: 10px;
+            height: 10px;
+            background: #22c55e;
+            border-radius: 50%;
+            margin-right: 6px;
+            animation: pulse-green 1.5s infinite;
+        }
+        .status-critical {
+            display: inline-block;
+            width: 10px;
+            height: 10px;
+            background: #ef4444;
+            border-radius: 50%;
+            margin-right: 6px;
+            animation: pulse-red 1s infinite;
+        }
+        @keyframes pulse-green { 0%,100% { opacity: 1; } 50% { opacity: 0.5; } }
+        @keyframes pulse-red { 0%,100% { opacity: 1; transform: scale(1); } 50% { opacity: 0.5; transform: scale(1.2); } }
+        
+        /* Role badge */
+        .role-badge {
+            display: inline-block;
+            padding: 2px 8px;
+            border-radius: 20px;
+            font-size: 0.7rem;
+            font-weight: 600;
+        }
+        .role-admin { background: #ef4444; color: white; }
+        .role-engineer { background: #3b82f6; color: white; }
+        .role-supervisor { background: #10b981; color: white; }
+        .role-manager { background: #8b5cf6; color: white; }
+        .role-operator { background: #6b7280; color: white; }
+        
+        @media (max-width: 768px) {
+            .navbar { padding: 0.5rem 1rem; }
+            .flash-message { left: 20px; right: 20px; min-width: auto; }
+        }
+    </style>
+    
+    {% block extra_css %}{% endblock %}
+</head>
+<body class="light-mode">
+    <nav class="navbar navbar-expand-lg fixed-top">
+        <div class="container-fluid">
+            <a class="navbar-brand" href="{{ url_for('dashboard') }}">
+                <i class="fas fa-water"></i>
+                HydroMonitor
+                <span style="font-size: 0.7rem; background: rgba(59,130,246,0.15); padding: 2px 8px; border-radius: 20px; margin-left: 8px;">
+                    Karuma HPP
+                </span>
+            </a>
+            
+            <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbarMain">
+                <span class="navbar-toggler-icon"></span>
+            </button>
+            
+            <div class="collapse navbar-collapse" id="navbarMain">
+                <ul class="navbar-nav mx-auto">
+                    <li class="nav-item">
+                        <a class="nav-link {% if request.endpoint == 'dashboard' %}active{% endif %}" href="{{ url_for('dashboard') }}">
+                            <i class="fas fa-tachometer-alt me-1"></i> Dashboard
+                        </a>
+                    </li>
+                    <li class="nav-item">
+                        <a class="nav-link {% if request.endpoint == 'health_monitoring' %}active{% endif %}" href="{{ url_for('health_monitoring') }}">
+                            <i class="fas fa-heartbeat me-1"></i> Health
+                        </a>
+                    </li>
+                    <li class="nav-item">
+                        <a class="nav-link {% if request.endpoint == 'compare_turbines' %}active{% endif %}" href="{{ url_for('compare_turbines') }}">
+                            <i class="fas fa-chart-line me-1"></i> Compare
+                        </a>
+                    </li>
+                    <li class="nav-item dropdown">
+                        <a class="nav-link dropdown-toggle" href="#" role="button" data-bs-toggle="dropdown">
+                            <i class="fas fa-chart-pie me-1"></i> Analytics
+                        </a>
+                        <ul class="dropdown-menu">
+                            <li><a class="dropdown-item" href="{{ url_for('view_anomalies', turbine_id=1) }}"><i class="fas fa-exclamation-triangle me-2"></i> Anomaly Detection</a></li>
+                            <li><a class="dropdown-item" href="{{ url_for('recommendations') }}"><i class="fas fa-tools me-2"></i> Recommendations</a></li>
+                            <li><a class="dropdown-item" href="{{ url_for('reports') }}"><i class="fas fa-file-alt me-2"></i> Reports</a></li>
+                            <li><a class="dropdown-item" href="/alerts/history"><i class="fas fa-archive me-2"></i> Alerts History</a></li>
+                        </ul>
+                    </li>
+                    <li class="nav-item">
+                        <a class="nav-link {% if request.endpoint == 'maintenance_scheduling' %}active{% endif %}" href="{{ url_for('maintenance_scheduling') }}">
+                            <i class="fas fa-calendar-alt me-1"></i> Maintenance
+                        </a>
+                    </li>
+                    {% if session.role in ['Admin', 'Engineer'] %}
+                    <li class="nav-item">
+                        <a class="nav-link {% if request.endpoint == 'upload_data' %}active{% endif %}" href="{{ url_for('upload_data') }}">
+                            <i class="fas fa-upload me-1"></i> Upload
+                        </a>
+                    </li>
+                    {% endif %}
+                    {% if session.role == 'Admin' %}
+                    <li class="nav-item">
+                        <a class="nav-link {% if request.endpoint == 'admin_users' %}active{% endif %}" href="{{ url_for('admin_users') }}">
+                            <i class="fas fa-users-cog me-1"></i> Users
+                        </a>
+                    </li>
+                    {% endif %}
+                </ul>
+                
+                <div class="d-flex align-items-center gap-3">
+                    <!-- Theme Toggle -->
+                    <button class="theme-toggle" id="themeToggle">
+                        <i class="fas fa-sun" id="sunIcon"></i>
+                        <i class="fas fa-moon" id="moonIcon" style="display: none;"></i>
+                        <span id="themeText">Light</span>
+                    </button>
+                    
+                    <!-- User Dropdown -->
+                    <div class="dropdown">
+                        <button class="btn btn-link text-decoration-none dropdown-toggle d-flex align-items-center gap-2" style="color: inherit;" type="button" data-bs-toggle="dropdown">
+                            <i class="fas fa-user-circle fa-lg"></i>
+                            <span>{{ session.username }}</span>
+                            <span class="role-badge role-{{ session.role|lower }}">{{ session.role }}</span>
+                        </button>
+                        <ul class="dropdown-menu dropdown-menu-end">
+                            <li class="dropdown-header text-muted">
+                                <i class="fas fa-user me-1"></i> {{ session.username }}
+                                <span class="role-badge role-{{ session.role|lower }} ms-2">{{ session.role }}</span>
+                            </li>
+                            <li><hr class="dropdown-divider"></li>
+                            <li><a class="dropdown-item" href="{{ url_for('dashboard') }}"><i class="fas fa-tachometer-alt me-2"></i> Dashboard</a></li>
+                            <li><a class="dropdown-item" href="{{ url_for('reports') }}"><i class="fas fa-file-alt me-2"></i> Reports</a></li>
+                            {% if session.role == 'Admin' %}
+                            <li><a class="dropdown-item" href="{{ url_for('admin_users') }}"><i class="fas fa-users-cog me-2"></i> User Management</a></li>
+                            {% endif %}
+                            <li><hr class="dropdown-divider"></li>
+                            <li><a class="dropdown-item text-danger" href="{{ url_for('logout') }}"><i class="fas fa-sign-out-alt me-2"></i> Logout</a></li>
+                        </ul>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </nav>
+    
+    <main class="container-fluid px-4 py-4" style="margin-top: 76px;">
+        {% with messages = get_flashed_messages(with_categories=true) %}
+            {% if messages %}
+                <div class="flash-message">
+                    {% for category, message in messages %}
+                        <div class="alert alert-{{ category if category != 'message' else 'info' }} alert-dismissible fade show shadow-sm" role="alert">
+                            <i class="fas fa-{{ 'check-circle' if category == 'success' else 'exclamation-triangle' if category == 'danger' else 'info-circle' }} me-2"></i>
+                            {{ message }}
+                            <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
+                        </div>
+                    {% endfor %}
+                </div>
+            {% endif %}
+        {% endwith %}
+        
+        {% block content %}{% endblock %}
+    </main>
+    
+    <footer>
+        <i class="fas fa-shield-alt me-1"></i> AI-Assisted Condition Monitoring System | Karuma Hydropower Plant | Gulu University
+        <br>
+        <small>Logged in as: <strong>{{ session.role }}</strong>
+        {% if session.role == 'Admin' %} (Full Access)
+        {% elif session.role in ['Supervisor', 'Engineer'] %} (Can Create & Modify)
+        {% elif session.role == 'Manager' %} (Budget & Reports)
+        {% else %} (View Only)
+        {% endif %}
+        </small>
+    </footer>
+    
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0-alpha1/dist/js/bootstrap.bundle.min.js"></script>
+    <script src="https://cdn.socket.io/4.5.4/socket.io.min.js"></script>
+    
+    <script>
+        // Theme Management
+        function setTheme(theme) {
+            const body = document.body;
+            const sunIcon = document.getElementById('sunIcon');
+            const moonIcon = document.getElementById('moonIcon');
+            const themeText = document.getElementById('themeText');
+            
+            if (theme === 'dark') {
+                body.classList.remove('light-mode');
+                body.classList.add('dark-mode');
+                sunIcon.style.display = 'none';
+                moonIcon.style.display = 'inline-block';
+                themeText.textContent = 'Dark';
+                localStorage.setItem('theme', 'dark');
+            } else {
+                body.classList.remove('dark-mode');
+                body.classList.add('light-mode');
+                sunIcon.style.display = 'inline-block';
+                moonIcon.style.display = 'none';
+                themeText.textContent = 'Light';
+                localStorage.setItem('theme', 'light');
+            }
+        }
+        
+        const savedTheme = localStorage.getItem('theme');
+        setTheme(savedTheme === 'dark' ? 'dark' : 'light');
+        
+        document.getElementById('themeToggle').addEventListener('click', function() {
+            const isDark = document.body.classList.contains('dark-mode');
+            setTheme(isDark ? 'light' : 'dark');
+        });
+        
+        // Auto-hide flash messages
+        setTimeout(function() {
+            document.querySelectorAll('.flash-message .alert').forEach(function(alert) {
+                setTimeout(function() {
+                    const bsAlert = new bootstrap.Alert(alert);
+                    bsAlert.close();
+                }, 5000);
+            });
+        }, 500);
+            socket.on('alert_update', function(data) {
+        console.log('Alert update:', data);
+        // Refresh alerts on all pages that have the alerts panel
+        if (typeof loadAlerts === 'function') {
+            loadAlerts();
+        }
+});
+    </script>
+    
+    {% block extra_js %}{% endblock %}
+</body>
+</html>

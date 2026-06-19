@@ -1,0 +1,665 @@
+{% extends "base.html" %}
+
+{% block title %}Health Monitoring | HydroMonitor{% endblock %}
+
+{% block extra_css %}
+<style>
+    .health-card {
+        transition: all 0.2s ease;
+        cursor: pointer;
+        border-radius: 16px;
+    }
+    
+    .health-card:hover {
+        transform: translateY(-3px);
+    }
+    
+    .gauge-container {
+        position: relative;
+        display: inline-block;
+    }
+    
+    .gauge-value {
+        position: absolute;
+        top: 50%;
+        left: 50%;
+        transform: translate(-50%, -50%);
+        font-size: 1.2rem;
+        font-weight: bold;
+    }
+    
+    .live-badge-small {
+        display: inline-block;
+        width: 8px;
+        height: 8px;
+        background-color: #22c55e;
+        border-radius: 50%;
+        margin-right: 6px;
+        animation: pulse-green 1.5s infinite;
+    }
+    
+    @keyframes pulse-green {
+        0%, 100% { opacity: 1; }
+        50% { opacity: 0.4; }
+    }
+    
+    .parameter-bar {
+        height: 6px;
+        border-radius: 6px;
+        transition: width 0.3s ease;
+    }
+    
+    .speedometer {
+        width: 100%;
+        height: 80px;
+        background: linear-gradient(90deg, #22c55e, #f59e0b, #ef4444);
+        border-radius: 40px;
+        position: relative;
+        margin: 10px 0;
+    }
+    
+    .speedometer-needle {
+        position: absolute;
+        width: 4px;
+        height: 80px;
+        background: #1e293b;
+        left: 50%;
+        bottom: 0;
+        transform-origin: bottom center;
+        transition: transform 0.3s ease;
+        border-radius: 2px;
+    }
+    
+    .speedometer-needle::after {
+        content: '';
+        position: absolute;
+        bottom: -6px;
+        left: -6px;
+        width: 16px;
+        height: 16px;
+        background: #1e293b;
+        border-radius: 50%;
+    }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="row mb-4">
+    <div class="col-12">
+        <div class="d-flex justify-content-between align-items-center">
+            <div>
+                <h1 class="fw-bold" style="font-size: 1.8rem;">
+                    <i class="fas fa-heartbeat me-2" style="color: #3b82f6;"></i>Health Monitoring
+                </h1>
+                <p class="text-muted mb-0">Real-time turbine health scores and degradation trends</p>
+            </div>
+            <div class="text-end">
+                <div id="liveClock" class="fw-semibold"></div>
+                <small class="text-muted">
+                    <span class="live-badge-small"></span> LIVE DATA
+                </small>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Health Cards with Gauges -->
+<div class="row mb-4 g-3">
+    {% for i in range(1, 7) %}
+    <div class="col-md-4 col-lg-2">
+        <div class="card health-card h-100 text-center p-3" id="healthCard{{ i }}">
+            <h6 class="mb-2">Unit {{ i }}</h6>
+            <div class="gauge-container">
+                <canvas id="gauge{{ i }}" width="100" height="100" style="width: 100px; height: 100px;"></canvas>
+                <div class="gauge-value" id="gaugeValue{{ i }}">--</div>
+            </div>
+            <div class="mt-2">
+                <div class="progress" style="height: 4px;">
+                    <div class="progress-bar" id="healthBar{{ i }}" style="width: 0%"></div>
+                </div>
+            </div>
+            <div class="mt-2">
+                <small class="text-muted">Anomaly: <span id="anomalyScore{{ i }}">0.000</span></small>
+            </div>
+            <div class="mt-2">
+                <small class="text-muted" id="healthTime{{ i }}">--:--:--</small>
+            </div>
+        </div>
+    </div>
+    {% endfor %}
+</div>
+
+<!-- Speedometer Row - Real-time Vibration Status -->
+<div class="row mb-4">
+    <div class="col-12">
+        <div class="card">
+            <div class="card-header bg-transparent">
+                <h5 class="card-title mb-0"><i class="fas fa-tachometer-alt me-2" style="color: #3b82f6;"></i>Real-time Vibration Status</h5>
+            </div>
+            <div class="card-body">
+                <div class="row">
+                    {% for i in range(1, 7) %}
+                    <div class="col-md-2 text-center mb-3">
+                        <small class="text-muted">Unit {{ i }}</small>
+                        <div class="speedometer" id="speedometer{{ i }}">
+                            <div class="speedometer-needle" id="needle{{ i }}" style="transform: rotate(0deg);"></div>
+                        </div>
+                        <small id="vibValue{{ i }}" class="fw-bold">-- mm/s</small>
+                        <div><small class="text-muted" id="vibStatus{{ i }}">--</small></div>
+                    </div>
+                    {% endfor %}
+                </div>
+                <div class="mt-3">
+                    <div class="d-flex justify-content-center gap-4">
+                        <span><span style="background:#22c55e; width:12px; height:12px; display:inline-block; border-radius:50%;"></span> Good (&lt;3.5 mm/s)</span>
+                        <span><span style="background:#f59e0b; width:12px; height:12px; display:inline-block; border-radius:50%;"></span> Warning (3.5-4.5 mm/s)</span>
+                        <span><span style="background:#ef4444; width:12px; height:12px; display:inline-block; border-radius:50%;"></span> Critical (>4.5 mm/s)</span>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Charts Row -->
+<div class="row mb-4">
+    <div class="col-md-8">
+        <div class="card">
+            <div class="card-header bg-transparent">
+                <h5 class="card-title mb-0"><i class="fas fa-chart-line me-2" style="color: #3b82f6;"></i>7-Day Health Trend</h5>
+            </div>
+            <div class="card-body">
+                <div id="trendChart" style="height: 350px;"></div>
+            </div>
+        </div>
+    </div>
+    
+    <!-- Fault Distribution Donut Chart -->
+    <div class="col-md-4">
+        <div class="card">
+            <div class="card-header bg-transparent">
+                <h5 class="card-title mb-0"><i class="fas fa-chart-pie me-2" style="color: #3b82f6;"></i>Fault Type Distribution</h5>
+            </div>
+            <div class="card-body">
+                <div id="faultDonutChart" style="height: 220px;"></div>
+                <div class="text-center mt-2">
+                    <small class="text-muted" id="totalAnomaliesText">Total anomalies: 0</small>
+                </div>
+                <div class="row mt-3">
+                    <div class="col-6">
+                        <div class="d-flex align-items-center justify-content-between">
+                            <span><span style="background:#f59e0b; width:10px; height:10px; display:inline-block; border-radius:50%; margin-right:6px;"></span> Bearing</span>
+                            <span class="fw-bold" id="bearingCount">0</span>
+                        </div>
+                    </div>
+                    <div class="col-6">
+                        <div class="d-flex align-items-center justify-content-between">
+                            <span><span style="background:#3b82f6; width:10px; height:10px; display:inline-block; border-radius:50%; margin-right:6px;"></span> Cavitation</span>
+                            <span class="fw-bold" id="cavitationCount">0</span>
+                        </div>
+                    </div>
+                    <div class="col-6 mt-2">
+                        <div class="d-flex align-items-center justify-content-between">
+                            <span><span style="background:#ef4444; width:10px; height:10px; display:inline-block; border-radius:50%; margin-right:6px;"></span> Overheating</span>
+                            <span class="fw-bold" id="overheatingCount">0</span>
+                        </div>
+                    </div>
+                    <div class="col-6 mt-2">
+                        <div class="d-flex align-items-center justify-content-between">
+                            <span><span style="background:#8b5cf6; width:10px; height:10px; display:inline-block; border-radius:50%; margin-right:6px;"></span> General</span>
+                            <span class="fw-bold" id="generalCount">0</span>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Parameter Health Bars -->
+<div class="row mb-4">
+    <div class="col-md-6">
+        <div class="card">
+            <div class="card-header bg-transparent">
+                <h5 class="card-title mb-0"><i class="fas fa-chart-bar me-2" style="color: #3b82f6;"></i>Parameter Health Summary</h5>
+            </div>
+            <div class="card-body">
+                <div class="mb-3">
+                    <div class="d-flex justify-content-between mb-1">
+                        <span><i class="fas fa-waveform me-1"></i> Vibration Health</span>
+                        <span id="vibrationHealthSummary">--%</span>
+                    </div>
+                    <div class="progress" style="height: 8px;">
+                        <div class="progress-bar" id="vibrationHealthBar" style="width: 0%"></div>
+                    </div>
+                </div>
+                <div class="mb-3">
+                    <div class="d-flex justify-content-between mb-1">
+                        <span><i class="fas fa-thermometer-half me-1"></i> Temperature Health</span>
+                        <span id="tempHealthSummary">--%</span>
+                    </div>
+                    <div class="progress" style="height: 8px;">
+                        <div class="progress-bar" id="tempHealthBar" style="width: 0%"></div>
+                    </div>
+                </div>
+                <div class="mb-3">
+                    <div class="d-flex justify-content-between mb-1">
+                        <span><i class="fas fa-bolt me-1"></i> Power Health</span>
+                        <span id="powerHealthSummary">--%</span>
+                    </div>
+                    <div class="progress" style="height: 8px;">
+                        <div class="progress-bar" id="powerHealthBar" style="width: 0%"></div>
+                    </div>
+                </div>
+                <div class="mb-3">
+                    <div class="d-flex justify-content-between mb-1">
+                        <span><i class="fas fa-chart-line me-1"></i> Efficiency Health</span>
+                        <span id="effHealthSummary">--%</span>
+                    </div>
+                    <div class="progress" style="height: 8px;">
+                        <div class="progress-bar" id="effHealthBar" style="width: 0%"></div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+    
+    <div class="col-md-6">
+        <div class="card">
+            <div class="card-header bg-transparent">
+                <h5 class="card-title mb-0"><i class="fas fa-chart-bar me-2" style="color: #3b82f6;"></i>Health Distribution (All Units)</h5>
+            </div>
+            <div class="card-body">
+                <div id="healthDistributionChart" style="height: 250px;"></div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Detailed Metrics Table -->
+<div class="row">
+    <div class="col-12">
+        <div class="card">
+            <div class="card-header bg-transparent">
+                <h5 class="card-title mb-0"><i class="fas fa-table me-2" style="color: #3b82f6;"></i>Detailed Health Metrics</h5>
+            </div>
+            <div class="card-body p-0">
+                <div class="table-responsive">
+                    <table class="table table-hover mb-0">
+                        <thead>
+                            <tr>
+                                <th>Turbine</th>
+                                <th>Health Score</th>
+                                <th>Vibration (mm/s)</th>
+                                <th>Temperature (°C)</th>
+                                <th>Power (MW)</th>
+                                <th>Efficiency (%)</th>
+                                <th>Anomaly Score</th>
+                                <th>Fault Type</th>
+                                <th>Status</th>
+                                <th>Last Update</th>
+                            </tr>
+                        </thead>
+                        <tbody id="healthTableBody">
+                            {% for i in range(1, 7) %}
+                            <tr id="healthRow{{ i }}">
+                                <td><strong>Unit {{ i }}</strong></td>
+                                <td id="detailHealth{{ i }}">--%</td>
+                                <td id="detailVib{{ i }}">--</td>
+                                <td id="detailTemp{{ i }}">--</td>
+                                <td id="detailPower{{ i }}">--</td>
+                                <td id="detailEff{{ i }}">--</td>
+                                <td id="detailAnomaly{{ i }}">--</td>
+                                <td id="detailFault{{ i }}">--</td>
+                                <td id="detailStatus{{ i }}"><span class="badge bg-secondary">Waiting</span></td>
+                                <td id="detailTime{{ i }}">--</td>
+                            </tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script src="https://cdn.socket.io/4.5.4/socket.io.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/apexcharts"></script>
+<script>
+// ============================================
+// Global Variables
+// ============================================
+var socket = io();
+var healthData = {};
+var trendHistory = {1: [], 2: [], 3: [], 4: [], 5: [], 6: []};
+var faultCounts = {
+    'Bearing_Fault': 0,
+    'Cavitation_Fault': 0,
+    'Overheating_Fault': 0,
+    'General_Anomaly': 0
+};
+var trendChart = null;
+var faultDonutChart = null;
+var distributionChart = null;
+
+// Initialize trend history
+for (var i = 1; i <= 6; i++) {
+    for (var d = 0; d < 7; d++) {
+        trendHistory[i].push(85);
+    }
+}
+
+// ============================================
+// WebSocket Connection
+// ============================================
+socket.on('connect', function() {
+    console.log('WebSocket connected - Health Monitoring');
+    for (var i = 1; i <= 6; i++) {
+        socket.emit('subscribe_turbine', { turbine_id: i });
+    }
+    socket.emit('subscribe_dashboard');
+});
+
+socket.on('sensor_update', function(data) {
+    var turbineId = data.turbine_id;
+    var record = data.record;
+    var prediction = data.prediction;
+    var timestamp = data.timestamp ? new Date(data.timestamp).toLocaleTimeString() : new Date().toLocaleTimeString();
+    
+    if (!record || !prediction) return;
+    
+    // Store health data
+    healthData[turbineId] = {
+        health: prediction.health_score || 85,
+        anomaly: prediction.score || 0,
+        faultType: prediction.fault_type || 'None',
+        vib: record.vibration_mm_s || 0,
+        temp: record.bearing_temperature_c || 0,
+        power: record.generator_active_power_mw || 0,
+        eff: (record.turbine_efficiency || 0.9) * 100,
+        timestamp: timestamp
+    };
+    
+    // Update fault counts based on AI classification
+    var faultType = prediction.fault_type;
+    if (faultType && faultType !== 'None') {
+        if (faultType === 'Bearing_Fault') {
+            faultCounts.Bearing_Fault++;
+        } else if (faultType === 'Cavitation_Fault') {
+            faultCounts.Cavitation_Fault++;
+        } else if (faultType === 'Overheating_Fault') {
+            faultCounts.Overheating_Fault++;
+        } else {
+            faultCounts.General_Anomaly++;
+        }
+        
+        // Update UI counters
+        document.getElementById('bearingCount').innerHTML = faultCounts.Bearing_Fault;
+        document.getElementById('cavitationCount').innerHTML = faultCounts.Cavitation_Fault;
+        document.getElementById('overheatingCount').innerHTML = faultCounts.Overheating_Fault;
+        document.getElementById('generalCount').innerHTML = faultCounts.General_Anomaly;
+        
+        var total = faultCounts.Bearing_Fault + faultCounts.Cavitation_Fault + 
+                    faultCounts.Overheating_Fault + faultCounts.General_Anomaly;
+        document.getElementById('totalAnomaliesText').innerHTML = 'Total anomalies: ' + total;
+        
+        // Update donut chart
+        if (faultDonutChart) {
+            faultDonutChart.updateSeries([
+                faultCounts.Bearing_Fault,
+                faultCounts.Cavitation_Fault,
+                faultCounts.Overheating_Fault,
+                faultCounts.General_Anomaly
+            ]);
+        }
+    }
+    
+    // Update all visuals
+    updateHealthCard(turbineId, healthData[turbineId]);
+    updateHealthTable(turbineId, healthData[turbineId]);
+    updateSpeedometer(turbineId, healthData[turbineId].vib);
+    updateParameterSummary();
+    updateTrendHistory(turbineId, healthData[turbineId].health);
+    updateTrendChart();
+    updateDistributionChart();
+    drawGauge(turbineId, healthData[turbineId].health);
+});
+
+// ============================================
+// Gauge Chart
+// ============================================
+function drawGauge(turbineId, health) {
+    var canvas = document.getElementById('gauge' + turbineId);
+    if (!canvas) return;
+    
+    var ctx = canvas.getContext('2d');
+    var width = canvas.width;
+    var height = canvas.height;
+    var angle = (health / 100) * Math.PI * 2 - Math.PI / 2;
+    
+    ctx.clearRect(0, 0, width, height);
+    
+    ctx.beginPath();
+    ctx.arc(width/2, height/2, width/2 - 5, 0, Math.PI * 2);
+    ctx.strokeStyle = '#e5e7eb';
+    ctx.lineWidth = 8;
+    ctx.stroke();
+    
+    ctx.beginPath();
+    ctx.arc(width/2, height/2, width/2 - 5, -Math.PI/2, angle);
+    
+    if (health >= 75) ctx.strokeStyle = '#22c55e';
+    else if (health >= 50) ctx.strokeStyle = '#f59e0b';
+    else ctx.strokeStyle = '#ef4444';
+    
+    ctx.lineWidth = 8;
+    ctx.stroke();
+    
+    var gaugeValue = document.getElementById('gaugeValue' + turbineId);
+    if (gaugeValue) gaugeValue.innerHTML = Math.round(health);
+}
+
+// ============================================
+// Speedometer
+// ============================================
+function updateSpeedometer(turbineId, vibration) {
+    var maxVib = 12;
+    var angle = (vibration / maxVib) * 180 - 90;
+    angle = Math.min(90, Math.max(-90, angle));
+    
+    var needle = document.getElementById('needle' + turbineId);
+    if (needle) {
+        needle.style.transform = 'rotate(' + angle + 'deg)';
+    }
+    
+    var vibSpan = document.getElementById('vibValue' + turbineId);
+    if (vibSpan) {
+        vibSpan.innerHTML = vibration.toFixed(2);
+        if (vibration > 4.5) vibSpan.style.color = '#ef4444';
+        else if (vibration > 3.5) vibSpan.style.color = '#f59e0b';
+        else vibSpan.style.color = '#22c55e';
+    }
+    
+    var vibStatus = document.getElementById('vibStatus' + turbineId);
+    if (vibStatus) {
+        if (vibration > 4.5) vibStatus.innerHTML = 'CRITICAL';
+        else if (vibration > 3.5) vibStatus.innerHTML = 'WARNING';
+        else vibStatus.innerHTML = 'GOOD';
+    }
+}
+
+// ============================================
+// Update Functions
+// ============================================
+function updateHealthCard(turbineId, data) {
+    var progressBar = document.getElementById('healthBar' + turbineId);
+    if (progressBar) {
+        progressBar.style.width = data.health + '%';
+        if (data.health >= 75) progressBar.className = 'progress-bar bg-success';
+        else if (data.health >= 50) progressBar.className = 'progress-bar bg-warning';
+        else progressBar.className = 'progress-bar bg-danger';
+    }
+    
+    var anomalySpan = document.getElementById('anomalyScore' + turbineId);
+    if (anomalySpan) anomalySpan.innerHTML = data.anomaly.toFixed(3);
+    
+    var timeSpan = document.getElementById('healthTime' + turbineId);
+    if (timeSpan) timeSpan.innerHTML = data.timestamp;
+}
+
+function updateHealthTable(turbineId, data) {
+    var healthPercent = Math.round(data.health);
+    var anomalyPercent = (data.anomaly * 100).toFixed(1);
+    
+    document.getElementById('detailHealth' + turbineId).innerHTML = healthPercent + '%';
+    document.getElementById('detailVib' + turbineId).innerHTML = data.vib.toFixed(2);
+    document.getElementById('detailTemp' + turbineId).innerHTML = data.temp.toFixed(1);
+    document.getElementById('detailPower' + turbineId).innerHTML = data.power.toFixed(1);
+    document.getElementById('detailEff' + turbineId).innerHTML = data.eff.toFixed(1);
+    document.getElementById('detailAnomaly' + turbineId).innerHTML = anomalyPercent + '%';
+    
+    var faultHtml = data.faultType !== 'None' ? '<span class="badge bg-danger">' + data.faultType.replace('_', ' ') + '</span>' : '--';
+    document.getElementById('detailFault' + turbineId).innerHTML = faultHtml;
+    document.getElementById('detailTime' + turbineId).innerHTML = data.timestamp;
+    
+    var statusBadge = document.getElementById('detailStatus' + turbineId);
+    if (data.anomaly > 0.7) {
+        statusBadge.innerHTML = '<span class="badge bg-danger">CRITICAL</span>';
+    } else if (data.anomaly > 0.5) {
+        statusBadge.innerHTML = '<span class="badge bg-warning text-dark">ANOMALY</span>';
+    } else if (data.anomaly > 0.3) {
+        statusBadge.innerHTML = '<span class="badge bg-info">WARNING</span>';
+    } else {
+        statusBadge.innerHTML = '<span class="badge bg-success">NORMAL</span>';
+    }
+}
+
+function updateParameterSummary() {
+    var totalVibHealth = 0, totalTempHealth = 0, totalPowerHealth = 0, totalEffHealth = 0;
+    var count = 0;
+    
+    for (var i = 1; i <= 6; i++) {
+        if (healthData[i]) {
+            totalVibHealth += Math.max(0, 100 - (healthData[i].vib / 12 * 100));
+            totalTempHealth += Math.max(0, 100 - ((healthData[i].temp - 50) / 50 * 100));
+            totalPowerHealth += Math.max(0, Math.min(100, 100 - (Math.abs(healthData[i].power - 100) / 100 * 100)));
+            totalEffHealth += healthData[i].eff;
+            count++;
+        }
+    }
+    
+    if (count > 0) {
+        document.getElementById('vibrationHealthSummary').innerHTML = Math.round(totalVibHealth / count) + '%';
+        document.getElementById('vibrationHealthBar').style.width = (totalVibHealth / count) + '%';
+        document.getElementById('tempHealthSummary').innerHTML = Math.round(totalTempHealth / count) + '%';
+        document.getElementById('tempHealthBar').style.width = (totalTempHealth / count) + '%';
+        document.getElementById('powerHealthSummary').innerHTML = Math.round(totalPowerHealth / count) + '%';
+        document.getElementById('powerHealthBar').style.width = (totalPowerHealth / count) + '%';
+        document.getElementById('effHealthSummary').innerHTML = Math.round(totalEffHealth / count) + '%';
+        document.getElementById('effHealthBar').style.width = (totalEffHealth / count) + '%';
+    }
+}
+
+function updateTrendHistory(turbineId, health) {
+    trendHistory[turbineId].push(health);
+    if (trendHistory[turbineId].length > 7) {
+        trendHistory[turbineId].shift();
+    }
+}
+
+function updateTrendChart() {
+    if (!trendChart) return;
+    var series = [];
+    for (var i = 1; i <= 6; i++) {
+        series.push({ name: 'Unit ' + i, data: trendHistory[i] });
+    }
+    trendChart.updateSeries(series);
+}
+
+function updateDistributionChart() {
+    if (!distributionChart) return;
+    var healthScores = [];
+    for (var i = 1; i <= 6; i++) {
+        healthScores.push(healthData[i] ? healthData[i].health : 85);
+    }
+    distributionChart.updateSeries([{ name: 'Health Score', data: healthScores }]);
+}
+
+// ============================================
+// Initialize Charts
+// ============================================
+function initTrendChart() {
+    var options = {
+        series: [
+            { name: 'Unit 1', data: trendHistory[1] },
+            { name: 'Unit 2', data: trendHistory[2] },
+            { name: 'Unit 3', data: trendHistory[3] },
+            { name: 'Unit 4', data: trendHistory[4] },
+            { name: 'Unit 5', data: trendHistory[5] },
+            { name: 'Unit 6', data: trendHistory[6] }
+        ],
+        chart: { type: 'line', height: 350, background: 'transparent', toolbar: { show: false }, animations: { enabled: true } },
+        stroke: { width: 2, curve: 'smooth' },
+        colors: ['#3b82f6', '#10b981', '#f59e0b', '#ef4444', '#8b5cf6', '#ec4899'],
+        grid: { borderColor: '#e2e8f0' },
+        xaxis: { categories: ['Day 7', 'Day 6', 'Day 5', 'Day 4', 'Day 3', 'Day 2', 'Today'], labels: { style: { colors: '#64748b' } } },
+        yaxis: { min: 0, max: 100, title: { text: 'Health Score (%)', style: { color: '#64748b' } }, labels: { style: { colors: '#64748b' } } },
+        legend: { position: 'top', labels: { colors: '#1e293b' } },
+        tooltip: { theme: 'light' }
+    };
+    trendChart = new ApexCharts(document.querySelector("#trendChart"), options);
+    trendChart.render();
+}
+
+function initFaultDonut() {
+    var options = {
+        series: [0, 0, 0, 0],
+        chart: { type: 'donut', height: 220, background: 'transparent', animations: { enabled: true } },
+        labels: ['Bearing Fault', 'Cavitation Fault', 'Overheating Fault', 'General Anomaly'],
+        colors: ['#f59e0b', '#3b82f6', '#ef4444', '#8b5cf6'],
+        legend: { show: false },
+        plotOptions: { pie: { donut: { size: '65%' }, expandOnClick: true } },
+        dataLabels: { enabled: true, style: { fontSize: '10px' } },
+        tooltip: { theme: 'light' }
+    };
+    faultDonutChart = new ApexCharts(document.querySelector("#faultDonutChart"), options);
+    faultDonutChart.render();
+}
+
+function initDistributionChart() {
+    var options = {
+        series: [{ name: 'Health Score', data: [85, 85, 85, 85, 85, 85] }],
+        chart: { type: 'bar', height: 250, background: 'transparent', toolbar: { show: false } },
+        plotOptions: { bar: { borderRadius: 10, horizontal: true } },
+        colors: ['#3b82f6'],
+        xaxis: { categories: ['Unit 1', 'Unit 2', 'Unit 3', 'Unit 4', 'Unit 5', 'Unit 6'], labels: { style: { colors: '#64748b' } } },
+        yaxis: { labels: { style: { colors: '#64748b' } } },
+        tooltip: { theme: 'light' }
+    };
+    distributionChart = new ApexCharts(document.querySelector("#healthDistributionChart"), options);
+    distributionChart.render();
+}
+
+// ============================================
+// Live Clock
+// ============================================
+function updateClock() {
+    var now = new Date();
+    document.getElementById('liveClock').innerHTML = now.toLocaleTimeString('en-US', { hour12: false });
+}
+setInterval(updateClock, 1000);
+updateClock();
+
+// ============================================
+// Initialize
+// ============================================
+document.addEventListener('DOMContentLoaded', function() {
+    initTrendChart();
+    initFaultDonut();
+    initDistributionChart();
+    for (var i = 1; i <= 6; i++) {
+        drawGauge(i, 0);
+    }
+});
+</script>
+{% endblock %}

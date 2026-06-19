@@ -1,0 +1,10 @@
+.env
+__pycache__/
+
+uploads/
+reports/
+
+scada.csv
+models/random_forest.pkl
+
+*.pyc

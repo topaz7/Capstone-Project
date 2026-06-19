@@ -1,0 +1,579 @@
+{% extends "base.html" %}
+
+{% block title %}Turbine Comparison | HydroMonitor{% endblock %}
+
+{% block extra_css %}
+<style>
+    .comparison-card {
+        transition: all 0.2s ease;
+        cursor: pointer;
+        border-radius: 16px;
+    }
+    
+    .comparison-card:hover {
+        transform: translateY(-3px);
+    }
+    
+    .data-updated {
+        animation: cardFlash 0.3s ease;
+    }
+    
+    @keyframes cardFlash {
+        0% { background-color: rgba(59,130,246,0.2); }
+        100% { background-color: transparent; }
+    }
+    
+    .health-badge {
+        padding: 4px 10px;
+        border-radius: 20px;
+        font-size: 0.75rem;
+        font-weight: 600;
+    }
+    
+    .live-badge-small {
+        display: inline-block;
+        width: 8px;
+        height: 8px;
+        background-color: #22c55e;
+        border-radius: 50%;
+        margin-right: 6px;
+        animation: pulse-green 1.5s infinite;
+    }
+    
+    @keyframes pulse-green {
+        0%, 100% { opacity: 1; }
+        50% { opacity: 0.4; }
+    }
+    
+    .comparison-table th, .comparison-table td {
+        vertical-align: middle;
+    }
+    
+    .risk-critical { background: #dc2626; color: white; }
+    .risk-high { background: #f59e0b; color: white; }
+    .risk-medium { background: #eab308; color: black; }
+    .risk-low { background: #10b981; color: white; }
+    
+    .live-indicator {
+        display: inline-block;
+        width: 8px;
+        height: 8px;
+        background-color: #22c55e;
+        border-radius: 50%;
+        margin-right: 6px;
+        animation: pulse-green 1.5s infinite;
+    }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="row mb-4">
+    <div class="col-12">
+        <div class="d-flex justify-content-between align-items-center flex-wrap">
+            <div>
+                <h1 class="fw-bold" style="font-size: 1.8rem;">
+                    <i class="fas fa-chart-simple me-2" style="color: #3b82f6;"></i>Multi-Turbine Comparison
+                </h1>
+                <p class="text-muted mb-0">Side-by-side real-time performance analysis across all 6 units</p>
+            </div>
+            <div class="text-end">
+                <div id="liveClock" class="fw-semibold"></div>
+                <small class="text-muted">
+                    <span class="live-badge-small"></span> LIVE COMPARISON
+                </small>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Comparison Cards -->
+<div class="row mb-4 g-3" id="comparisonGrid">
+    {% for i in range(1, 7) %}
+    <div class="col-md-6 col-lg-4">
+        <div class="card comparison-card h-100" id="compareCard{{ i }}">
+            <div class="card-body">
+                <div class="d-flex justify-content-between align-items-start mb-3">
+                    <div>
+                        <h3 class="mb-0">Unit {{ i }}</h3>
+                        <div class="mt-2">
+                            <span class="health-badge" id="healthBadge{{ i }}">--%</span>
+                        </div>
+                    </div>
+                    <div class="text-end">
+                        <i class="fas fa-turbine fa-2x" id="turbineIcon{{ i }}" style="color: #64748b;"></i>
+                    </div>
+                </div>
+                
+                <div class="row text-center mt-3">
+                    <div class="col-4">
+                        <i class="fas fa-chart-line text-info"></i>
+                        <h4 class="mb-0" id="anomalyCount{{ i }}">0</h4>
+                        <small class="text-muted">Anomaly Score</small>
+                    </div>
+                    <div class="col-4">
+                        <i class="fas fa-cog" style="color: #f59e0b;"></i>
+                        <h4 class="mb-0" id="bearingCount{{ i }}">0</h4>
+                        <small class="text-muted">Bearing</small>
+                    </div>
+                    <div class="col-4">
+                        <i class="fas fa-fire" style="color: #ef4444;"></i>
+                        <h4 class="mb-0" id="overheatCount{{ i }}">0</h4>
+                        <small class="text-muted">Overheat</small>
+                    </div>
+                </div>
+                
+                <div class="mt-3">
+                    <div class="d-flex justify-content-between small mb-1">
+                        <span>Health Trend</span>
+                        <span id="healthTrend{{ i }}">--</span>
+                    </div>
+                    <div class="progress" style="height: 6px;">
+                        <div class="progress-bar" id="healthProgress{{ i }}" style="width: 0%"></div>
+                    </div>
+                </div>
+                
+                <div class="mt-3">
+                    <small class="text-muted" id="lastUpdate{{ i }}">--:--:--</small>
+                </div>
+                
+                <a href="{{ url_for('view_anomalies', turbine_id=i) }}" class="btn btn-outline-primary mt-3 w-100" onclick="storeCurrentData({{ i }})">
+                    <i class="fas fa-chart-line"></i> View Details
+                </a>
+            </div>
+        </div>
+    </div>
+    {% endfor %}
+</div>
+
+<!-- Comparison Charts -->
+<div class="row mb-4">
+    <div class="col-md-6">
+        <div class="card h-100">
+            <div class="card-header bg-transparent">
+                <h5 class="card-title mb-0"><i class="fas fa-chart-bar me-2" style="color: #3b82f6;"></i>Health Score Comparison</h5>
+            </div>
+            <div class="card-body">
+                <div id="healthBarChart" style="height: 350px;"></div>
+            </div>
+        </div>
+    </div>
+    <div class="col-md-6">
+        <div class="card h-100">
+            <div class="card-header bg-transparent">
+                <h5 class="card-title mb-0"><i class="fas fa-chart-pie me-2" style="color: #3b82f6;"></i>Fault Distribution (All Units)</h5>
+            </div>
+            <div class="card-body">
+                <div id="faultPieChart" style="height: 300px;"></div>
+                <div class="text-center mt-2">
+                    <small class="text-muted" id="totalFaultsText">Total faults: 0</small>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Live Sensor Comparison Table -->
+<div class="row mb-4">
+    <div class="col-12">
+        <div class="card">
+            <div class="card-header bg-transparent">
+                <h5 class="card-title mb-0"><i class="fas fa-table me-2" style="color: #3b82f6;"></i>Live Parameter Comparison</h5>
+            </div>
+            <div class="card-body p-0">
+                <div class="table-responsive">
+                    <table class="table table-hover mb-0">
+                        <thead>
+                            <tr>
+                                <th>Turbine</th>
+                                <th>Health Score</th>
+                                <th>Vibration (mm/s)</th>
+                                <th>Temperature (°C)</th>
+                                <th>Power (MW)</th>
+                                <th>Efficiency (%)</th>
+                                <th>Anomaly Score</th>
+                                <th>Risk Level</th>
+                                <th>Status</th>
+                                <th>Last Update</th>
+                            </tr>
+                        </thead>
+                        <tbody id="comparisonTableBody">
+                            {% for i in range(1, 7) %}
+                            <tr id="compareRow{{ i }}">
+                                <td><strong>Unit {{ i }}</strong></td>
+                                <td id="compHealth{{ i }}">--%</td>
+                                <td id="compVib{{ i }}">--</td>
+                                <td id="compTemp{{ i }}">--</td>
+                                <td id="compPower{{ i }}">--</td>
+                                <td id="compEff{{ i }}">--</td>
+                                <td id="compAnomaly{{ i }}">--</td>
+                                <td id="compRisk{{ i }}">--</td>
+                                <td id="compStatus{{ i }}"><span class="badge bg-secondary">Waiting</span></td>
+                                <td id="compTime{{ i }}">--</td>
+                             </tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Radar Chart for Multi-Parameter Comparison -->
+<div class="row">
+    <div class="col-12">
+        <div class="card">
+            <div class="card-header bg-transparent">
+                <h5 class="card-title mb-0"><i class="fas fa-chart-radar me-2" style="color: #3b82f6;"></i>Multi-Parameter Radar Comparison</h5>
+            </div>
+            <div class="card-body">
+                <div id="radarChart" style="height: 400px;"></div>
+                <div class="text-center mt-2">
+                    <small class="text-muted">Radar chart comparing all 6 turbines across key parameters</small>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script src="https://cdn.socket.io/4.5.4/socket.io.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/apexcharts"></script>
+<script>
+// ============================================
+// Global Variables
+// ============================================
+var socket = io();
+var comparisonData = {};
+var healthBarChart = null;
+var faultPieChart = null;
+var radarChart = null;
+
+// Fault tracking for pie chart (from historical data)
+var faultTotals = {
+    'Bearing_Fault': 0,
+    'Cavitation_Fault': 0,
+    'Overheating_Fault': 0,
+    'General_Anomaly': 0
+};
+
+// ============================================
+// Load Historical Fault Data (for pie chart only)
+// ============================================
+function loadHistoricalFaults() {
+    for (var turbineId = 1; turbineId <= 6; turbineId++) {
+        fetch('/api/anomalies/' + turbineId)
+            .then(response => response.json())
+            .then(data => {
+                if (data && data.length > 0) {
+                    for (var i = 0; i < data.length; i++) {
+                        var anomaly = data[i];
+                        if (anomaly.anomaly_type === 'Bearing_Fault') faultTotals.Bearing_Fault++;
+                        else if (anomaly.anomaly_type === 'Cavitation_Fault') faultTotals.Cavitation_Fault++;
+                        else if (anomaly.anomaly_type === 'Overheating_Fault') faultTotals.Overheating_Fault++;
+                        else if (anomaly.anomaly_type && anomaly.anomaly_type !== 'None') faultTotals.General_Anomaly++;
+                    }
+                    updateFaultPieChart();
+                }
+            })
+            .catch(error => console.error('Error loading historical faults:', error));
+    }
+}
+
+// ============================================
+// WebSocket Connection - PRIMARY DATA SOURCE
+// ============================================
+socket.on('connect', function() {
+    console.log('✅ WebSocket connected - Comparison');
+    for (var i = 1; i <= 6; i++) {
+        socket.emit('subscribe_turbine', { turbine_id: i });
+    }
+    socket.emit('subscribe_dashboard');
+});
+
+socket.on('sensor_update', function(data) {
+    var turbineId = data.turbine_id;
+    var record = data.record;
+    var prediction = data.prediction;
+    var timestamp = data.timestamp ? new Date(data.timestamp).toLocaleTimeString() : new Date().toLocaleTimeString();
+    
+    if (!record || !prediction) return;
+    
+    console.log(`📡 Live update for Unit ${turbineId}: Health=${prediction.health_score}, Anomaly=${prediction.score}`);
+    
+    // Store comparison data from WebSocket
+    comparisonData[turbineId] = {
+        health: prediction.health_score || 85,
+        anomaly: prediction.score || 0,
+        faultType: prediction.fault_type || 'None',
+        vib: record.vibration_mm_s || 0,
+        temp: record.bearing_temperature_c || 0,
+        power: record.generator_active_power_mw || 0,
+        eff: (record.turbine_efficiency || 0.9) * 100,
+        timestamp: timestamp,
+        risk_level: prediction.risk_level || 'Low'
+    };
+    
+    // Update all comparison visuals
+    updateComparisonCard(turbineId, comparisonData[turbineId]);
+    updateComparisonTable(turbineId, comparisonData[turbineId]);
+    updateHealthBarChart();
+    updateRadarChart();
+});
+
+// ============================================
+// Update Functions
+// ============================================
+function updateComparisonCard(turbineId, data) {
+    var healthPercent = Math.round(data.health);
+    var anomalyScore = data.anomaly || 0;
+    
+    // Update health badge
+    var badge = document.getElementById('healthBadge' + turbineId);
+    if (badge) {
+        badge.innerHTML = healthPercent + '%';
+        if (data.health >= 75) {
+            badge.className = 'health-badge bg-success text-white';
+        } else if (data.health >= 50) {
+            badge.className = 'health-badge bg-warning text-dark';
+        } else {
+            badge.className = 'health-badge bg-danger text-white';
+        }
+    }
+    
+    // Update turbine icon color
+    var icon = document.getElementById('turbineIcon' + turbineId);
+    if (icon) {
+        if (data.health >= 75) icon.style.color = '#22c55e';
+        else if (data.health >= 50) icon.style.color = '#f59e0b';
+        else icon.style.color = '#ef4444';
+    }
+    
+    // Update progress bar
+    var progress = document.getElementById('healthProgress' + turbineId);
+    if (progress) {
+        progress.style.width = data.health + '%';
+        if (data.health >= 75) progress.className = 'progress-bar bg-success';
+        else if (data.health >= 50) progress.className = 'progress-bar bg-warning';
+        else progress.className = 'progress-bar bg-danger';
+    }
+    
+    // Update anomaly count (show as 0-100)
+    var anomalyCountSpan = document.getElementById('anomalyCount' + turbineId);
+    if (anomalyCountSpan) {
+        anomalyCountSpan.innerHTML = Math.round(anomalyScore * 100);
+    }
+    
+    // Update bearing and overheat counts (from historical data, not live)
+    // These show cumulative counts from database
+    fetch('/api/anomalies/' + turbineId)
+        .then(response => response.json())
+        .then(anomalies => {
+            if (anomalies && anomalies.length > 0) {
+                var bearingCount = 0;
+                var overheatCount = 0;
+                for (var i = 0; i < anomalies.length; i++) {
+                    if (anomalies[i].anomaly_type === 'Bearing_Fault') bearingCount++;
+                    else if (anomalies[i].anomaly_type === 'Overheating_Fault') overheatCount++;
+                }
+                document.getElementById('bearingCount' + turbineId).innerHTML = bearingCount;
+                document.getElementById('overheatCount' + turbineId).innerHTML = overheatCount;
+            }
+        })
+        .catch(error => console.error('Error loading fault counts:', error));
+    
+    // Update timestamp
+    var timeSpan = document.getElementById('lastUpdate' + turbineId);
+    if (timeSpan && data.timestamp) {
+        timeSpan.innerHTML = '<span class="live-indicator"></span>' + data.timestamp;
+    }
+    
+    // Update health trend text
+    var trendSpan = document.getElementById('healthTrend' + turbineId);
+    if (trendSpan) {
+        if (data.health >= 75) trendSpan.innerHTML = '▲ Improving';
+        else if (data.health >= 50) trendSpan.innerHTML = '→ Stable';
+        else trendSpan.innerHTML = '▼ Declining';
+    }
+    
+    // Flash effect
+    var card = document.getElementById('compareCard' + turbineId);
+    if (card) {
+        card.classList.add('data-updated');
+        setTimeout(function() { card.classList.remove('data-updated'); }, 300);
+    }
+}
+
+function updateComparisonTable(turbineId, data) {
+    var healthPercent = Math.round(data.health);
+    var anomalyPercent = (data.anomaly * 100).toFixed(1);
+    
+    document.getElementById('compHealth' + turbineId).innerHTML = healthPercent + '%';
+    document.getElementById('compVib' + turbineId).innerHTML = data.vib !== undefined ? data.vib.toFixed(2) : '--';
+    document.getElementById('compTemp' + turbineId).innerHTML = data.temp !== undefined ? data.temp.toFixed(1) : '--';
+    document.getElementById('compPower' + turbineId).innerHTML = data.power !== undefined ? data.power.toFixed(1) : '--';
+    document.getElementById('compEff' + turbineId).innerHTML = data.eff !== undefined ? data.eff.toFixed(1) : '--';
+    document.getElementById('compAnomaly' + turbineId).innerHTML = anomalyPercent + '%';
+    document.getElementById('compTime' + turbineId).innerHTML = data.timestamp || '--';
+    
+    var faultHtml = (data.faultType && data.faultType !== 'None') ? '<span class="badge bg-danger">' + data.faultType.replace('_', ' ') + '</span>' : '--';
+    document.getElementById('compFault' + turbineId).innerHTML = faultHtml;
+    
+    // Risk level badge
+    var riskLevel = data.risk_level || 'Low';
+    var riskClass = riskLevel === 'Critical' ? 'risk-critical' : (riskLevel === 'High' ? 'risk-high' : (riskLevel === 'Medium' ? 'risk-medium' : 'risk-low'));
+    document.getElementById('compRisk' + turbineId).innerHTML = '<span class="badge ' + riskClass + '">' + riskLevel + '</span>';
+    
+    var statusSpan = document.getElementById('compStatus' + turbineId);
+    if (data.anomaly > 0.7) {
+        statusSpan.innerHTML = '<span class="badge bg-danger">CRITICAL</span>';
+    } else if (data.anomaly > 0.5) {
+        statusSpan.innerHTML = '<span class="badge bg-warning text-dark">ANOMALY</span>';
+    } else if (data.anomaly > 0.3) {
+        statusSpan.innerHTML = '<span class="badge bg-info">WARNING</span>';
+    } else {
+        statusSpan.innerHTML = '<span class="badge bg-success">NORMAL</span>';
+    }
+}
+
+function updateHealthBarChart() {
+    if (!healthBarChart) return;
+    
+    var healthScores = [];
+    for (var i = 1; i <= 6; i++) {
+        healthScores.push(comparisonData[i] ? comparisonData[i].health : 85);
+    }
+    healthBarChart.updateSeries([{ name: 'Health Score', data: healthScores }]);
+}
+
+function updateFaultPieChart() {
+    if (!faultPieChart) return;
+    
+    var total = faultTotals.Bearing_Fault + faultTotals.Cavitation_Fault + 
+                faultTotals.Overheating_Fault + faultTotals.General_Anomaly;
+    document.getElementById('totalFaultsText').innerHTML = 'Total faults: ' + total;
+    
+    faultPieChart.updateSeries([
+        faultTotals.Bearing_Fault,
+        faultTotals.Cavitation_Fault,
+        faultTotals.Overheating_Fault,
+        faultTotals.General_Anomaly
+    ]);
+}
+
+function updateRadarChart() {
+    if (!radarChart) return;
+    
+    var series = [];
+    for (var i = 1; i <= 6; i++) {
+        if (comparisonData[i]) {
+            series.push({
+                name: 'Unit ' + i,
+                data: [
+                    comparisonData[i].health,
+                    100 - ((comparisonData[i].vib || 2.5) / 12 * 100),
+                    100 - (((comparisonData[i].temp || 65) - 50) / 50 * 100),
+                    ((comparisonData[i].power || 85) / 160) * 100,
+                    comparisonData[i].eff || 85,
+                    100 - ((comparisonData[i].anomaly || 0) * 100)
+                ]
+            });
+        } else {
+            series.push({
+                name: 'Unit ' + i,
+                data: [85, 80, 70, 60, 85, 90]
+            });
+        }
+    }
+    radarChart.updateSeries(series);
+}
+
+// Store current data before navigating to anomaly page
+function storeCurrentData(turbineId) {
+    if (comparisonData[turbineId]) {
+        sessionStorage.setItem('selectedTurbineData', JSON.stringify(comparisonData[turbineId]));
+    }
+}
+
+// ============================================
+// Initialize Charts
+// ============================================
+function initHealthBarChart() {
+    var options = {
+        series: [{ name: 'Health Score', data: [85, 85, 85, 85, 85, 85] }],
+        chart: { type: 'bar', height: 350, background: 'transparent', toolbar: { show: false }, animations: { enabled: true } },
+        plotOptions: { bar: { borderRadius: 10, columnWidth: '50%', horizontal: false } },
+        colors: ['#3b82f6'],
+        xaxis: { categories: ['Unit 1', 'Unit 2', 'Unit 3', 'Unit 4', 'Unit 5', 'Unit 6'], labels: { style: { colors: '#64748b' } } },
+        yaxis: { min: 0, max: 100, title: { text: 'Health Score (%)', style: { color: '#64748b' } }, labels: { style: { colors: '#64748b' } } },
+        grid: { borderColor: '#e2e8f0' },
+        tooltip: { theme: 'light' }
+    };
+    healthBarChart = new ApexCharts(document.querySelector("#healthBarChart"), options);
+    healthBarChart.render();
+}
+
+function initFaultPieChart() {
+    var options = {
+        series: [0, 0, 0, 0],
+        chart: { type: 'donut', height: 300, background: 'transparent', animations: { enabled: true } },
+        labels: ['Bearing Fault', 'Cavitation Fault', 'Overheating Fault', 'General Anomaly'],
+        colors: ['#f59e0b', '#3b82f6', '#ef4444', '#8b5cf6'],
+        legend: { position: 'bottom', labels: { colors: '#1e293b' } },
+        plotOptions: { pie: { donut: { size: '60%' }, expandOnClick: true } },
+        dataLabels: { enabled: true, style: { fontSize: '11px' } },
+        tooltip: { theme: 'light' }
+    };
+    faultPieChart = new ApexCharts(document.querySelector("#faultPieChart"), options);
+    faultPieChart.render();
+}
+
+function initRadarChart() {
+    var options = {
+        series: [
+            { name: 'Unit 1', data: [85, 80, 70, 60, 85, 90] },
+            { name: 'Unit 2', data: [85, 80, 70, 60, 85, 90] },
+            { name: 'Unit 3', data: [85, 80, 70, 60, 85, 90] },
+            { name: 'Unit 4', data: [85, 80, 70, 60, 85, 90] },
+            { name: 'Unit 5', data: [85, 80, 70, 60, 85, 90] },
+            { name: 'Unit 6', data: [85, 80, 70, 60, 85, 90] }
+        ],
+        chart: { type: 'radar', height: 400, background: 'transparent', toolbar: { show: false }, animations: { enabled: true } },
+        xaxis: { categories: ['Health', 'Vibration', 'Temperature', 'Power', 'Efficiency', 'Anomaly'], labels: { style: { colors: '#64748b' } } },
+        yaxis: { min: 0, max: 100, labels: { style: { colors: '#64748b' } } },
+        colors: ['#3b82f6', '#10b981', '#f59e0b', '#ef4444', '#8b5cf6', '#ec4899'],
+        stroke: { width: 2 },
+        markers: { size: 3 },
+        tooltip: { theme: 'light' }
+    };
+    radarChart = new ApexCharts(document.querySelector("#radarChart"), options);
+    radarChart.render();
+}
+
+// ============================================
+// Live Clock
+// ============================================
+function updateClock() {
+    var now = new Date();
+    document.getElementById('liveClock').innerHTML = now.toLocaleTimeString('en-US', { hour12: false });
+}
+setInterval(updateClock, 1000);
+updateClock();
+
+// ============================================
+// Initialize
+// ============================================
+document.addEventListener('DOMContentLoaded', function() {
+    initHealthBarChart();
+    initFaultPieChart();
+    initRadarChart();
+    
+    // Load historical fault data for pie chart
+    loadHistoricalFaults();
+    
+    // Show loading indicator
+    for (var i = 1; i <= 6; i++) {
+        document.getElementById('healthBadge' + i).innerHTML = 'Waiting for data...';
+    }
+});
+</script>
+{% endblock %}

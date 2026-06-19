@@ -1,0 +1,504 @@
+{% extends "base.html" %}
+
+{% block title %}User Management | Admin{% endblock %}
+
+{% block extra_css %}
+<style>
+    .user-card {
+        transition: all 0.2s ease;
+        border-radius: 16px;
+    }
+    
+    .user-card:hover {
+        transform: translateY(-2px);
+    }
+    
+    .role-badge-admin { background: linear-gradient(135deg, #ef4444, #dc2626); color: white; }
+    .role-badge-engineer { background: linear-gradient(135deg, #3b82f6, #2563eb); color: white; }
+    .role-badge-supervisor { background: linear-gradient(135deg, #10b981, #059669); color: white; }
+    .role-badge-manager { background: linear-gradient(135deg, #8b5cf6, #7c3aed); color: white; }
+    .role-badge-operator { background: linear-gradient(135deg, #6b7280, #4b5563); color: white; }
+    
+    .status-active { background: #10b981; color: white; }
+    .status-inactive { background: #6b7280; color: white; }
+    
+    .live-badge-small {
+        display: inline-block;
+        width: 8px;
+        height: 8px;
+        background-color: #22c55e;
+        border-radius: 50%;
+        margin-right: 6px;
+        animation: pulse-green 1.5s infinite;
+    }
+    
+    @keyframes pulse-green {
+        0%, 100% { opacity: 1; }
+        50% { opacity: 0.4; }
+    }
+    
+    .activity-log {
+        max-height: 200px;
+        overflow-y: auto;
+        font-size: 0.8rem;
+    }
+    
+    .activity-log::-webkit-scrollbar {
+        width: 5px;
+    }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="row mb-4">
+    <div class="col-12">
+        <div class="d-flex justify-content-between align-items-center flex-wrap">
+            <div>
+                <h1 class="fw-bold" style="font-size: 1.8rem;">
+                    <i class="fas fa-users-cog me-2" style="color: #3b82f6;"></i>User Management
+                </h1>
+                <p class="text-muted mb-0">Create, edit, and manage system users with role-based access</p>
+            </div>
+            <div class="text-end">
+                <div id="liveClock" class="fw-semibold"></div>
+                <small class="text-muted">
+                    <span class="live-badge-small"></span> ADMIN PANEL
+                </small>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Stats Summary -->
+<div class="row mb-4 g-3">
+    <div class="col-md-3">
+        <div class="card text-center p-3">
+            <i class="fas fa-users fa-2x" style="color: #3b82f6;"></i>
+            <h2 class="mb-0 mt-2" id="totalUsers">{{ users|length }}</h2>
+            <small class="text-muted">Total Users</small>
+        </div>
+    </div>
+    <div class="col-md-3">
+        <div class="card text-center p-3">
+            <i class="fas fa-user-check fa-2x" style="color: #10b981;"></i>
+            <h2 class="mb-0 mt-2" id="activeUsers">0</h2>
+            <small class="text-muted">Active Users</small>
+        </div>
+    </div>
+    <div class="col-md-3">
+        <div class="card text-center p-3">
+            <i class="fas fa-user-shield fa-2x" style="color: #ef4444;"></i>
+            <h2 class="mb-0 mt-2" id="adminCount">0</h2>
+            <small class="text-muted">Administrators</small>
+        </div>
+    </div>
+    <div class="col-md-3">
+        <div class="card text-center p-3">
+            <i class="fas fa-clock fa-2x" style="color: #f59e0b;"></i>
+            <h2 class="mb-0 mt-2" id="recentLogins">0</h2>
+            <small class="text-muted">Recent Logins (24h)</small>
+        </div>
+    </div>
+</div>
+
+<div class="row g-4">
+    <!-- Users Table -->
+    <div class="col-md-8">
+        <div class="card">
+            <div class="card-header bg-transparent d-flex justify-content-between align-items-center">
+                <h5 class="card-title mb-0">
+                    <i class="fas fa-table me-2" style="color: #3b82f6;"></i>System Users
+                </h5>
+                <button class="btn btn-sm btn-primary" data-bs-toggle="modal" data-bs-target="#addUserModal">
+                    <i class="fas fa-user-plus me-1"></i> Add User
+                </button>
+            </div>
+            <div class="card-body p-0">
+                <div class="table-responsive">
+                    <table class="table table-hover mb-0" id="userTable">
+                        <thead>
+                            <tr>
+                                <th>Username</th>
+                                <th>Email</th>
+                                <th>Role</th>
+                                <th>Status</th>
+                                <th>Created</th>
+                                <th>Last Login</th>
+                                <th>Actions</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {% for user in users %}
+                            <tr id="userRow{{ user.id }}">
+                                <td><strong>{{ user.username }}</strong></td>
+                                <td>{{ user.email or '-' }}</td>
+                                <td>
+                                    <span class="badge role-badge-{{ user.role|lower }} px-3 py-2">
+                                        <i class="fas fa-{{ 'crown' if user.role == 'Admin' else 'user-cog' if user.role == 'Engineer' else 'user-check' if user.role == 'Supervisor' else 'user-tie' if user.role == 'Manager' else 'user' }} me-1"></i>
+                                        {{ user.role }}
+                                    </span>
+                                </td>
+                                <td>
+                                    {% if user.is_active %}
+                                    <span class="badge status-active px-3 py-2">
+                                        <i class="fas fa-circle me-1" style="font-size: 0.6rem;"></i> Active
+                                    </span>
+                                    {% else %}
+                                    <span class="badge status-inactive px-3 py-2">
+                                        <i class="fas fa-circle me-1" style="font-size: 0.6rem;"></i> Inactive
+                                    </span>
+                                    {% endif %}
+                                </td>
+                                <td>{{ user.created_at.strftime('%Y-%m-%d') if user.created_at else '-' }}</td>
+                                <td>
+                                    {% if user.last_login %}
+                                    <small>{{ user.last_login.strftime('%Y-%m-%d %H:%M') }}</small>
+                                    {% else %}
+                                    <span class="text-muted">Never</span>
+                                    {% endif %}
+                                </td>
+                                <td>
+                                    {% if user.username != 'admin' %}
+                                    <div class="btn-group btn-group-sm">
+                                        <button class="btn btn-outline-warning" onclick="resetPassword({{ user.id }})" title="Reset Password">
+                                            <i class="fas fa-key"></i>
+                                        </button>
+                                        {% if user.is_active %}
+                                        <button class="btn btn-outline-danger" onclick="deactivateUser({{ user.id }})" title="Deactivate">
+                                            <i class="fas fa-ban"></i>
+                                        </button>
+                                        {% else %}
+                                        <button class="btn btn-outline-success" onclick="activateUser({{ user.id }},)" title="Activate">
+                                            <i class="fas fa-check-circle"></i>
+                                        </button>
+                                        {% endif %}
+                                        <button class="btn btn-outline-danger" onclick="deleteUser({{ user.id }})" title="Delete">
+                                            <i class="fas fa-trash"></i>
+                                        </button>
+                                    </div>
+                                    {% else %}
+                                    <span class="text-muted small">
+                                        <i class="fas fa-shield-alt me-1"></i>Protected
+                                    </span>
+                                    {% endif %}
+                                </td>
+                            </tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+    </div>
+    
+    <!-- Activity Log Panel -->
+    <div class="col-md-4">
+        <div class="card">
+            <div class="card-header bg-transparent">
+                <h5 class="card-title mb-0">
+                    <i class="fas fa-history me-2" style="color: #3b82f6;"></i>Recent Activity
+                </h5>
+            </div>
+            <div class="card-body p-0">
+                <div class="activity-log p-3" id="activityLog">
+                    <div class="text-center text-muted py-3">
+                        <i class="fas fa-spinner fa-spin me-2"></i> Loading activity...
+                    </div>
+                </div>
+            </div>
+        </div>
+        
+        <!-- Role Descriptions -->
+        <div class="card mt-4">
+            <div class="card-header bg-transparent">
+                <h5 class="card-title mb-0">
+                    <i class="fas fa-info-circle me-2" style="color: #3b82f6;"></i>Role Permissions
+                </h5>
+            </div>
+            <div class="card-body">
+                <div class="mb-2">
+                    <span class="badge role-badge-admin px-3 py-2">Admin</span>
+                    <small class="text-muted ms-2">Full system access, user management</small>
+                </div>
+                <div class="mb-2">
+                    <span class="badge role-badge-engineer px-3 py-2">Engineer</span>
+                    <small class="text-muted ms-2">Upload data, view anomalies, generate recommendations</small>
+                </div>
+                <div class="mb-2">
+                    <span class="badge role-badge-supervisor px-3 py-2">Supervisor</span>
+                    <small class="text-muted ms-2">Schedule maintenance, approve tasks</small>
+                </div>
+                <div class="mb-2">
+                    <span class="badge role-badge-manager px-3 py-2">Manager</span>
+                    <small class="text-muted ms-2">Health dashboard, budget approvals</small>
+                </div>
+                <div class="mb-2">
+                    <span class="badge role-badge-operator px-3 py-2">Operator</span>
+                    <small class="text-muted ms-2">View dashboard, acknowledge alerts</small>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Add User Modal -->
+<div class="modal fade" id="addUserModal" tabindex="-1">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title">
+                    <i class="fas fa-user-plus me-2" style="color: #3b82f6;"></i>Add New User
+                </h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <form method="POST" action="/admin/users/add">
+                <div class="modal-body">
+                    <div class="mb-3">
+                        <label class="form-label fw-semibold">Username *</label>
+                        <input type="text" name="username" class="form-control" required placeholder="e.g., Okello-Daniel">
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label fw-semibold">Password *</label>
+                        <input type="password" name="password" class="form-control" required placeholder="Minimum 4 characters">
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label fw-semibold">Email</label>
+                        <input type="email" name="email" class="form-control" placeholder="user@example.com">
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label fw-semibold">Role *</label>
+                        <select name="role" class="form-select" required>
+                            <option value="Operator">👤 Operator - View only, acknowledge alerts</option>
+                            <option value="Engineer">🔧 Engineer - Upload data, view anomalies, generate recommendations</option>
+                            <option value="Supervisor">📋 Supervisor - Schedule maintenance, approve tasks</option>
+                            <option value="Manager">💼 Manager - Health dashboard, budget approvals</option>
+                            <option value="Admin">👑 Admin - Full system access, user management</option>
+                        </select>
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
+                    <button type="submit" class="btn btn-primary">Create User</button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+<!-- Add this to the admin panel -->
+<div class="card mt-4">
+    <div class="card-header bg-transparent">
+        <h5 class="card-title mb-0">
+            <i class="fas fa-brain me-2" style="color: #3b82f6;"></i>AI Model Management
+        </h5>
+    </div>
+    <div class="card-body">
+        <p class="small text-muted">Retrain AI models using all uploaded sensor data. This may take several minutes.</p>
+        <button class="btn btn-warning" onclick="retrainModels()" id="retrainBtn">
+            <i class="fas fa-sync-alt me-2"></i> Retrain Models
+        </button>
+        <div id="retrainStatus" class="mt-2 small" style="display: none;">
+            <div class="spinner-border spinner-border-sm text-primary me-2"></div>
+            Retraining in progress...
+        </div>
+    </div>
+</div>
+
+<script>
+function retrainModels() {
+    if (confirm('Retraining AI models may take several minutes. Continue?')) {
+        document.getElementById('retrainBtn').disabled = true;
+        document.getElementById('retrainStatus').style.display = 'block';
+        
+        fetch('/api/retrain', { method: 'POST' })
+            .then(response => response.json())
+            .then(data => {
+                if (data.success) {
+                    alert('Models retrained successfully!');
+                } else {
+                    alert('Error: ' + data.message);
+                }
+            })
+            .catch(error => console.error('Error:', error))
+            .finally(() => {
+                document.getElementById('retrainBtn').disabled = false;
+                document.getElementById('retrainStatus').style.display = 'none';
+            });
+    }
+}
+</script>
+
+<script src="https://cdn.socket.io/4.5.4/socket.io.min.js"></script>
+<script>
+// ============================================
+// WebSocket Connection for Real-time Activity
+// ============================================
+var socket = io();
+
+socket.on('connect', function() {
+    console.log('WebSocket connected - Admin Panel');
+});
+
+socket.on('user_activity', function(data) {
+    addActivityLog(data);
+    updateStats();
+});
+
+// ============================================
+// User Management Functions
+// ============================================
+function resetPassword(userId) {
+    const newPass = prompt('Enter new password for this user (min 4 characters):');
+    if (newPass && newPass.length >= 4) {
+        fetch('/admin/users/' + userId + '/reset-password', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ password: newPass })
+        })
+        .then(function(response) { return response.json(); })
+        .then(function(data) {
+            if (data.success) {
+                alert('Password reset successfully!');
+            } else {
+                alert('Error: ' + (data.error || 'Unknown error'));
+            }
+        })
+        .catch(function(error) { console.error('Error:', error); });
+    } else if (newPass) {
+        alert('Password must be at least 4 characters');
+    }
+}
+
+function deactivateUser(userId) {
+    if (confirm('Deactivate this user? They will not be able to login.')) {
+        fetch('/admin/users/' + userId + '/deactivate', { method: 'POST' })
+            .then(function(response) { return response.json(); })
+            .then(function(data) {
+                if (data.success) {
+                    location.reload();
+                }
+            })
+            .catch(function(error) { console.error('Error:', error); });
+    }
+}
+
+function activateUser(userId) {
+    fetch('/admin/users/' + userId + '/activate', { method: 'POST' })
+        .then(function(response) { return response.json(); })
+        .then(function(data) {
+            if (data.success) {
+                location.reload();
+            }
+        })
+        .catch(function(error) { console.error('Error:', error); });
+}
+
+function deleteUser(userId) {
+    if (confirm('⚠️ PERMANENT ACTION: Delete this user? This cannot be undone.')) {
+        fetch('/admin/users/' + userId + '/delete', { method: 'POST' })
+            .then(function(response) { return response.json(); })
+            .then(function(data) {
+                if (data.success) {
+                    var row = document.getElementById('userRow' + userId);
+                    if (row) row.remove();
+                    updateStats();
+                }
+            })
+            .catch(function(error) { console.error('Error:', error); });
+    }
+}
+
+// ============================================
+// Activity Log Functions
+// ============================================
+function addActivityLog(data) {
+    var logContainer = document.getElementById('activityLog');
+    if (!logContainer) return;
+    
+    if (logContainer.innerHTML.includes('Loading activity')) {
+        logContainer.innerHTML = '';
+    }
+    
+    var entry = document.createElement('div');
+    entry.className = 'small mb-2 pb-2 border-bottom';
+    var icon = data.action === 'login' ? '🔓' : '🔒';
+    var color = data.action === 'login' ? 'text-success' : 'text-muted';
+    entry.innerHTML = `
+        <div class="d-flex justify-content-between">
+            <span class="${color}">${icon} <strong>${data.username}</strong></span>
+            <span class="text-muted">${data.timestamp || new Date().toLocaleTimeString()}</span>
+        </div>
+        <div class="text-muted small">${data.action === 'login' ? 'Logged in' : 'Logged out'}</div>
+    `;
+    
+    logContainer.insertBefore(entry, logContainer.firstChild);
+    
+    // Keep only last 15 entries
+    while (logContainer.children.length > 15) {
+        logContainer.removeChild(logContainer.lastChild);
+    }
+}
+
+function updateStats() {
+    var rows = document.querySelectorAll('#userTable tbody tr');
+    var total = rows.length;
+    var active = 0;
+    var admin = 0;
+    var recentLogins = 0;
+    var now = new Date();
+    var oneDayAgo = new Date(now.getTime() - 24 * 60 * 60 * 1000);
+    
+    rows.forEach(function(row) {
+        var statusCell = row.cells[3];
+        var roleCell = row.cells[2];
+        var lastLoginCell = row.cells[5];
+        
+        if (statusCell && statusCell.innerText.includes('Active')) active++;
+        
+        if (roleCell && roleCell.innerText.includes('Admin')) admin++;
+        
+        if (lastLoginCell && lastLoginCell.innerText !== 'Never') {
+            var loginDate = new Date(lastLoginCell.innerText);
+            if (loginDate > oneDayAgo) recentLogins++;
+        }
+    });
+    
+    document.getElementById('activeUsers').innerText = active;
+    document.getElementById('adminCount').innerText = admin;
+    document.getElementById('recentLogins').innerText = recentLogins;
+}
+
+// ============================================
+// Live Clock
+// ============================================
+function updateClock() {
+    var now = new Date();
+    document.getElementById('liveClock').innerHTML = now.toLocaleTimeString('en-US', { hour12: false });
+}
+setInterval(updateClock, 1000);
+updateClock();
+
+// ============================================
+// Initialize
+// ============================================
+document.addEventListener('DOMContentLoaded', function() {
+    updateStats();
+    
+    // Load recent activity
+    fetch('/api/activity/recent')
+        .then(function(response) { return response.json(); })
+        .then(function(data) {
+            var logContainer = document.getElementById('activityLog');
+            if (logContainer && data.length) {
+                logContainer.innerHTML = '';
+                data.forEach(function(activity) {
+                    addActivityLog(activity);
+                });
+            }
+        })
+        .catch(function(error) { console.error('Error:', error); });
+});
+
+// Periodically refresh stats
+setInterval(updateStats, 30000);
+</script>
+{% endblock %}

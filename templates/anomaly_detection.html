@@ -1,0 +1,826 @@
+{% extends "base.html" %}
+
+{% block title %}Anomaly Detection | HydroMonitor{% endblock %}
+
+{% block extra_css %}
+<style>
+    .anomaly-card {
+        transition: all 0.2s ease;
+        border-radius: 16px;
+    }
+    
+    .stat-card {
+        transition: all 0.2s ease;
+        cursor: pointer;
+    }
+    
+    .stat-card:hover {
+        transform: translateY(-3px);
+    }
+    
+    .anomaly-table-row {
+        transition: all 0.2s ease;
+    }
+    
+    .anomaly-table-row:hover {
+        background: rgba(59,130,246,0.05);
+    }
+    
+    .severity-critical { background: #ef4444; color: white; }
+    .severity-high { background: #f59e0b; color: white; }
+    .severity-medium { background: #eab308; color: black; }
+    .severity-low { background: #3b82f6; color: white; }
+    
+    .status-new { background: #ef4444; color: white; }
+    .status-acknowledged { background: #f59e0b; color: white; }
+    .status-investigating { background: #8b5cf6; color: white; }
+    .status-resolved { background: #10b981; color: white; }
+    .status-false-positive { background: #6b7280; color: white; }
+    
+    .fault-bearing { color: #f59e0b; }
+    .fault-overheating { color: #ef4444; }
+    .fault-cavitation { color: #06b6d4; }
+    .fault-general { color: #8b5cf6; }
+    
+    .live-badge-small {
+        display: inline-block;
+        width: 8px;
+        height: 8px;
+        background-color: #22c55e;
+        border-radius: 50%;
+        margin-right: 6px;
+        animation: pulse-green 1.5s infinite;
+    }
+    
+    @keyframes pulse-green {
+        0%, 100% { opacity: 1; }
+        50% { opacity: 0.4; }
+    }
+    
+    .detail-modal-label {
+        font-weight: 600;
+        color: #3b82f6;
+        margin-bottom: 4px;
+    }
+    
+    .chart-controls {
+        position: absolute;
+        top: 10px;
+        right: 10px;
+        z-index: 10;
+    }
+    
+    .chart-container {
+        position: relative;
+    }
+    
+    .risk-badge-critical { background: #dc2626; color: white; }
+    .risk-badge-high { background: #f59e0b; color: white; }
+    .risk-badge-medium { background: #eab308; color: black; }
+    .risk-badge-low { background: #10b981; color: white; }
+    
+    .toast-container {
+        position: fixed;
+        bottom: 20px;
+        right: 20px;
+        z-index: 1100;
+    }
+</style>
+{% endblock %}
+<div class="text-end">
+    <div id="liveClock" class="fw-semibold"></div>
+    <small class="text-muted">
+        <span class="live-badge-small"></span> LIVE MONITORING
+        <span class="ms-2 badge bg-{{ 
+            'danger' if session.role == 'Admin' else 
+            'primary' if session.role == 'Engineer' else 
+            'success' if session.role == 'Supervisor' else 
+            'info' if session.role == 'Manager' else 
+            'secondary'
+        }}">{{ session.role }}</span>
+    </small>
+</div>
+
+{% block content %}
+<div class="row mb-4">
+    <div class="col-12">
+        <div class="d-flex justify-content-between align-items-center flex-wrap">
+            <div>
+                <h1 class="fw-bold" style="font-size: 1.8rem;">
+                    <i class="fas fa-exclamation-triangle me-2" style="color: #3b82f6;"></i>Anomaly Detection
+                </h1>
+                <p class="text-muted mb-0">AI-powered fault detection & real-time classification</p>
+            </div>
+            <div class="text-end">
+                <div id="liveClock" class="fw-semibold"></div>
+                <small class="text-muted">
+                    <span class="live-badge-small"></span> LIVE MONITORING
+                </small>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Turbine Selector -->
+<div class="row mb-4">
+    <div class="col-12">
+        <div class="card">
+            <div class="card-body">
+                <div class="d-flex justify-content-between align-items-center flex-wrap gap-2">
+                    <div>
+                        <label class="form-label mb-0 me-2">Select Turbine:</label>
+                        <select id="turbineSelect" class="form-select d-inline-block" style="width: auto;">
+                            {% for i in range(1, 7) %}
+                            <option value="{{ i }}" {% if turbine_id == i %}selected{% endif %}>Unit {{ i }}</option>
+                            {% endfor %}
+                        </select>
+                    </div>
+                    <div>
+                        <button class="btn btn-sm btn-outline-secondary" onclick="refreshAnomalies()">
+                            <i class="fas fa-sync-alt"></i> Refresh
+                        </button>
+                        <button class="btn btn-sm btn-outline-info" onclick="exportAnomalies()">
+                            <i class="fas fa-download"></i> Export
+                        </button>
+                        
+                        <!-- To this (role-based): -->
+                        {% if session.role in ['Admin', 'Engineer'] %}
+                        <button class="btn btn-sm btn-outline-danger" onclick="clearAllAcknowledged()">
+                            <i class="fas fa-trash"></i> Clear Acknowledged
+                        </button>
+                        {% endif %}
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Stats Cards -->
+<div class="row mb-4 g-3" id="statsRow">
+    <div class="col-md-3">
+        <div class="card stat-card text-center p-3">
+            <i class="fas fa-chart-line fa-2x" style="color: #3b82f6;"></i>
+            <h3 class="mt-2 mb-0" id="totalAnomalies">0</h3>
+            <small class="text-muted">Total Anomalies</small>
+        </div>
+    </div>
+    <div class="col-md-3">
+        <div class="card stat-card text-center p-3">
+            <i class="fas fa-cog fa-2x" style="color: #f59e0b;"></i>
+            <h3 class="mt-2 mb-0" id="bearingCount">0</h3>
+            <small class="text-muted">Bearing Faults</small>
+        </div>
+    </div>
+    <div class="col-md-3">
+        <div class="card stat-card text-center p-3">
+            <i class="fas fa-fire fa-2x" style="color: #ef4444;"></i>
+            <h3 class="mt-2 mb-0" id="overheatingCount">0</h3>
+            <small class="text-muted">Overheating</small>
+        </div>
+    </div>
+    <div class="col-md-3">
+        <div class="card stat-card text-center p-3">
+            <i class="fas fa-water fa-2x" style="color: #06b6d4;"></i>
+            <h3 class="mt-2 mb-0" id="cavitationCount">0</h3>
+            <small class="text-muted">Cavitation</small>
+        </div>
+    </div>
+</div>
+
+<!-- Anomaly Score Chart with Controls -->
+<div class="row mb-4">
+    <div class="col-12">
+        <div class="card">
+            <div class="card-header bg-transparent">
+                <div class="d-flex justify-content-between align-items-center">
+                    <h5 class="card-title mb-0"><i class="fas fa-chart-area me-2" style="color: #3b82f6;"></i>Anomaly Score History</h5>
+                    <div>
+                        <button class="btn btn-sm btn-outline-secondary" onclick="resetChartZoom()" title="Reset Zoom">
+                            <i class="fas fa-search"></i> Reset
+                        </button>
+                        <button class="btn btn-sm btn-outline-secondary ms-1" onclick="toggleChartMarkers()" title="Toggle Markers">
+                            <i class="fas fa-chart-line"></i> Markers
+                        </button>
+                    </div>
+                </div>
+            </div>
+            <div class="card-body">
+                <div id="anomalyChart" style="height: 400px;"></div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Anomalies Table -->
+<div class="row">
+    <div class="col-12">
+        <div class="card">
+            <div class="card-header bg-transparent d-flex justify-content-between align-items-center">
+                <h5 class="card-title mb-0"><i class="fas fa-list me-2" style="color: #3b82f6;"></i>Detected Anomalies</h5>
+                <div>
+                    <input type="text" id="searchAnomalies" class="form-control form-control-sm" placeholder="Search..." style="width: 200px;">
+                </div>
+            </div>
+            <div class="card-body p-0">
+                <div class="table-responsive">
+                    <table class="table table-hover mb-0" id="anomaliesTable">
+                        <thead>
+                            <tr>
+                                <th>Timestamp</th>
+                                <th>Anomaly Type</th>
+                                <th>Confidence</th>
+                                <th>Risk</th>
+                                <th>Severity</th>
+                                <th>Status</th>
+                                <th>Actions</th>
+                            </tr>
+                        </thead>
+                        <tbody id="anomaliesTableBody">
+                            <tr id="loadingRow">
+                                <td colspan="7" class="text-center py-4">
+                                    <div class="spinner-border text-primary" role="status"></div>
+                                    <p class="mt-2 text-muted">Loading anomalies...</p>
+                                </td>
+                            </tr>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+            <div class="card-footer bg-transparent">
+                <div class="d-flex justify-content-between align-items-center">
+                    <small class="text-muted" id="recordCount">0 records</small>
+                    <div class="btn-group btn-group-sm">
+                        <button class="btn btn-outline-secondary" onclick="changePage(-1)" id="prevPage" disabled>Previous</button>
+                        <span class="btn btn-outline-secondary disabled" id="pageInfo">Page 1</span>
+                        <button class="btn btn-outline-secondary" onclick="changePage(1)" id="nextPage">Next</button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Anomaly Detail Modal -->
+<div class="modal fade" id="anomalyDetailModal" tabindex="-1">
+    <div class="modal-dialog modal-dialog-centered modal-lg">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title">
+                    <i class="fas fa-info-circle me-2" style="color: #3b82f6;"></i>
+                    Anomaly Details
+                </h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body" id="anomalyDetailContent">
+                <div class="text-center py-4">
+                    <div class="spinner-border text-primary" role="status"></div>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Close</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/apexcharts"></script>
+<script src="https://cdn.socket.io/4.5.4/socket.io.min.js"></script>
+<script>
+// ============================================
+// Global Variables
+// ============================================
+var socket = io();
+var currentTurbine = {{ turbine_id }};
+var anomalies = [];
+var currentPage = 1;
+var pageSize = 20;
+var anomalyChart = null;
+var chartMarkersEnabled = true;
+
+// ============================================
+// Load Anomalies from API
+// ============================================
+function loadAnomalies() {
+    fetch('/api/anomalies/' + currentTurbine)
+        .then(function(response) { 
+            if (!response.ok) throw new Error('HTTP ' + response.status);
+            return response.json(); 
+        })
+        .then(function(data) {
+            anomalies = data || [];
+            updateStats();
+            renderTable();
+            updateChart();
+        })
+        .catch(function(error) {
+            console.error('Error loading anomalies:', error);
+            document.getElementById('anomaliesTableBody').innerHTML = `
+                <tr>
+                    <td colspan="7" class="text-center py-4 text-danger">
+                        <i class="fas fa-exclamation-triangle fa-2x mb-2"></i>
+                        <p>Failed to load anomalies: ${error.message}</p>
+                        <button class="btn btn-sm btn-outline-primary" onclick="loadAnomalies()">Retry</button>
+                    </td>
+                </tr>
+            `;
+        });
+}
+
+// ============================================
+// Update Statistics
+// ============================================
+function updateStats() {
+    var total = anomalies.length;
+    var bearing = 0, overheating = 0, cavitation = 0;
+    
+    for (var i = 0; i < anomalies.length; i++) {
+        var type = anomalies[i].anomaly_type;
+        if (type === 'Bearing_Fault') bearing++;
+        else if (type === 'Overheating_Fault') overheating++;
+        else if (type === 'Cavitation_Fault') cavitation++;
+    }
+    
+    document.getElementById('totalAnomalies').innerText = total;
+    document.getElementById('bearingCount').innerText = bearing;
+    document.getElementById('overheatingCount').innerText = overheating;
+    document.getElementById('cavitationCount').innerText = cavitation;
+}
+
+// ============================================
+// Render Table with Pagination
+// ============================================
+function renderTable() {
+    var searchTerm = document.getElementById('searchAnomalies')?.value.toLowerCase() || '';
+    var filtered = anomalies.filter(function(a) {
+        return (a.anomaly_type && a.anomaly_type.toLowerCase().includes(searchTerm)) ||
+               (a.status && a.status.toLowerCase().includes(searchTerm)) ||
+               (a.fault_type && a.fault_type.toLowerCase().includes(searchTerm));
+    });
+    
+    var totalPages = Math.ceil(filtered.length / pageSize);
+    var start = (currentPage - 1) * pageSize;
+    var paginated = filtered.slice(start, start + pageSize);
+    
+    document.getElementById('recordCount').innerHTML = filtered.length + ' records';
+    document.getElementById('pageInfo').innerHTML = 'Page ' + currentPage + ' of ' + (totalPages || 1);
+    document.getElementById('prevPage').disabled = currentPage <= 1;
+    document.getElementById('nextPage').disabled = currentPage >= totalPages;
+    
+    if (paginated.length === 0) {
+        document.getElementById('anomaliesTableBody').innerHTML = `
+            <tr>
+                <td colspan="7" class="text-center py-4 text-muted">
+                    <i class="fas fa-check-circle fa-2x mb-2"></i>
+                    <p>No anomalies detected for this turbine</p>
+                    <small>Start simulation or upload data to see anomalies</small>
+                </td>
+            </tr>
+        `;
+        return;
+    }
+    
+    var html = '';
+    for (var i = 0; i < paginated.length; i++) {
+        var a = paginated[i];
+        var timestamp = a.timestamp ? new Date(a.timestamp).toLocaleString() : 'Unknown';
+        var confidence = a.ensemble_confidence || 0.5;
+        var anomalyScore = (1 - confidence) * 100;
+        
+        // Icon based on fault type
+        var iconHtml = '';
+        if (a.anomaly_type === 'Bearing_Fault') {
+            iconHtml = '<i class="fas fa-cog" style="color: #f59e0b;"></i> Bearing Fault';
+        } else if (a.anomaly_type === 'Overheating_Fault') {
+            iconHtml = '<i class="fas fa-fire" style="color: #ef4444;"></i> Overheating';
+        } else if (a.anomaly_type === 'Cavitation_Fault') {
+            iconHtml = '<i class="fas fa-water" style="color: #06b6d4;"></i> Cavitation';
+        } else {
+            iconHtml = '<i class="fas fa-question-circle" style="color: #8b5cf6;"></i> General Anomaly';
+        }
+        
+        // Risk level badge
+        var riskLevel = a.risk_level || 'Medium';
+        var riskClass = 'risk-badge-' + riskLevel.toLowerCase();
+        
+        // Severity
+        var severityText = a.severity || (anomalyScore > 70 ? 'Critical' : anomalyScore > 50 ? 'High' : 'Medium');
+        var severityClass = severityText === 'Critical' ? 'severity-critical' : 
+                           (severityText === 'High' ? 'severity-high' : 
+                           (severityText === 'Medium' ? 'severity-medium' : 'severity-low'));
+        
+        // Status
+        var statusClass = 'status-' + (a.status ? a.status.toLowerCase().replace('_', '-') : 'new');
+        var statusText = a.status || 'New';
+        
+        html += `
+            <tr class="anomaly-table-row" id="anomalyRow${a.id}">
+                <td><small>${timestamp}</small></td>
+                <td>${iconHtml}</td>
+                <td>
+                    <div class="progress" style="height: 6px; width: 100px;">
+                        <div class="progress-bar bg-danger" style="width: ${anomalyScore.toFixed(1)}%;"></div>
+                    </div>
+                    <small>${anomalyScore.toFixed(1)}%</small>
+                </td>
+                <td><span class="badge ${riskClass}">${riskLevel}</span></td>
+                <td><span class="badge ${severityClass}">${severityText}</span></td>
+                <td><span class="badge ${statusClass}">${statusText}</span></td>
+                <td>
+                    <div class="btn-group btn-group-sm">
+                        <button class="btn btn-outline-info" onclick="showAnomalyDetails(${a.id})" title="Details">
+                            <i class="fas fa-info-circle"></i>
+                        </button>
+                        ${a.status === 'New' ? `
+                        <button class="btn btn-outline-success" onclick="acknowledgeAnomaly(${a.id})" title="Acknowledge">
+                            <i class="fas fa-check"></i>
+                        </button>
+                        ` : ''}
+                        ${a.alert_id ? `
+                        <button class="btn btn-outline-secondary" onclick="viewAlert(${a.alert_id})" title="View Alert">
+                            <i class="fas fa-bell"></i>
+                        </button>
+                        ` : ''}
+                    </div>
+                </td>
+            </tr>
+        `;
+    }
+    
+    document.getElementById('anomaliesTableBody').innerHTML = html;
+}
+
+// ============================================
+// Chart Functions - Enhanced Version
+// ============================================
+function initAnomalyChart() {
+    var options = {
+        series: [{
+            name: 'Anomaly Score',
+            data: []
+        }],
+        chart: {
+            type: 'area',
+            height: 400,
+            background: 'transparent',
+            toolbar: {
+                show: true,
+                tools: {
+                    download: true,
+                    selection: true,
+                    zoom: true,
+                    zoomin: true,
+                    zoomout: true,
+                    pan: true,
+                    reset: true
+                }
+            },
+            animations: {
+                enabled: true,
+                speed: 300,
+                dynamicAnimation: {
+                    enabled: true,
+                    speed: 350
+                }
+            },
+            zoom: {
+                enabled: true,
+                type: 'x',
+                autoScaleYaxis: true
+            }
+        },
+        stroke: {
+            curve: 'smooth',
+            width: 2
+        },
+        fill: {
+            type: 'gradient',
+            gradient: {
+                shadeIntensity: 1,
+                opacityFrom: 0.7,
+                opacityTo: 0.2,
+                stops: [0, 100]
+            }
+        },
+        colors: ['#ef4444'],
+        markers: {
+            size: chartMarkersEnabled ? 4 : 0,
+            colors: ['#ef4444'],
+            strokeColors: '#fff',
+            strokeWidth: 2,
+            hover: { size: 6 }
+        },
+        grid: {
+            borderColor: '#e2e8f0',
+            xaxis: { lines: { show: true } },
+            yaxis: { lines: { show: true } }
+        },
+        xaxis: {
+            type: 'datetime',
+            labels: {
+                datetimeUTC: false,
+                style: { colors: '#64748b' }
+            },
+            title: {
+                text: 'Time',
+                style: { color: '#64748b' }
+            }
+        },
+        yaxis: {
+            title: {
+                text: 'Anomaly Score (0-1)',
+                style: { color: '#64748b' }
+            },
+            labels: {
+                style: { colors: '#64748b' }
+            },
+            min: 0,
+            max: 1,
+            tickAmount: 5
+        },
+        tooltip: {
+            theme: 'light',
+            x: { format: 'dd MMM yyyy HH:mm:ss' },
+            y: { formatter: function(value) { return value.toFixed(3) + ' (Anomaly Score)' } }
+        },
+        annotations: {
+            yaxis: [
+                {
+                    y: 0.7,
+                    borderColor: '#ef4444',
+                    strokeDashArray: 5,
+                    label: {
+                        borderColor: '#ef4444',
+                        style: { color: '#fff', background: '#ef4444' },
+                        text: 'Critical Threshold'
+                    }
+                },
+                {
+                    y: 0.5,
+                    borderColor: '#f59e0b',
+                    strokeDashArray: 5,
+                    label: {
+                        borderColor: '#f59e0b',
+                        style: { color: '#fff', background: '#f59e0b' },
+                        text: 'Warning Threshold'
+                    }
+                }
+            ]
+        },
+        responsive: [{
+            breakpoint: 768,
+            options: { chart: { height: 300 }, yaxis: { title: { text: 'Score' } } }
+        }]
+    };
+    
+    anomalyChart = new ApexCharts(document.querySelector("#anomalyChart"), options);
+    anomalyChart.render();
+}
+
+function updateChart() {
+    if (!anomalyChart) {
+        initAnomalyChart();
+        setTimeout(function() { updateChart(); }, 100);
+        return;
+    }
+    
+    // Prepare data for chart (last 100 anomalies)
+    var chartData = [];
+    for (var i = anomalies.length - 1; i >= Math.max(0, anomalies.length - 100); i--) {
+        var a = anomalies[i];
+        var timestamp = a.timestamp ? new Date(a.timestamp).getTime() : Date.now() - (anomalies.length - i) * 3600000;
+        var score = 1 - (a.ensemble_confidence || 0.5);
+        chartData.push([timestamp, score]);
+    }
+    
+    anomalyChart.updateSeries([{ name: 'Anomaly Score', data: chartData }]);
+}
+
+function resetChartZoom() {
+    if (anomalyChart) {
+        anomalyChart.zoomX();
+        showToast('Chart Reset', 'Zoom reset to full view', 'info');
+    }
+}
+
+function toggleChartMarkers() {
+    chartMarkersEnabled = !chartMarkersEnabled;
+    if (anomalyChart) {
+        anomalyChart.updateOptions({ markers: { size: chartMarkersEnabled ? 4 : 0 } });
+        showToast('Markers', chartMarkersEnabled ? 'Markers enabled' : 'Markers disabled', 'info');
+    }
+}
+
+// ============================================
+// CRUD Operations
+// ============================================
+function acknowledgeAnomaly(anomalyId) {
+    fetch('/api/anomalies/' + anomalyId + '/acknowledge', { method: 'POST' })
+        .then(function(response) { return response.json(); })
+        .then(function(data) {
+            if (data.success) {
+                showToast('Success', 'Anomaly acknowledged', 'success');
+                loadAnomalies();
+            }
+        })
+        .catch(function(error) { console.error('Error:', error); });
+}
+
+function showAnomalyDetails(anomalyId) {
+    var anomaly = anomalies.find(function(a) { return a.id === anomalyId; });
+    if (!anomaly) return;
+    
+    var timestamp = anomaly.timestamp ? new Date(anomaly.timestamp).toLocaleString() : 'Unknown';
+    var confidence = anomaly.ensemble_confidence || 0.5;
+    var anomalyScore = ((1 - confidence) * 100).toFixed(1);
+    
+    var modalContent = document.getElementById('anomalyDetailContent');
+    modalContent.innerHTML = `
+        <div class="row">
+            <div class="col-md-6">
+                <div class="detail-modal-label">Anomaly ID</div>
+                <div class="mb-3">#${anomaly.id}</div>
+                
+                <div class="detail-modal-label">Timestamp</div>
+                <div class="mb-3">${timestamp}</div>
+                
+                <div class="detail-modal-label">Anomaly Type</div>
+                <div class="mb-3">${anomaly.anomaly_type || 'General Anomaly'}</div>
+                
+                <div class="detail-modal-label">Confidence Score</div>
+                <div class="mb-3">${(confidence * 100).toFixed(1)}%</div>
+            </div>
+            <div class="col-md-6">
+                <div class="detail-modal-label">Anomaly Score</div>
+                <div class="mb-3">${anomalyScore}%</div>
+                
+                <div class="detail-modal-label">Risk Level</div>
+                <div class="mb-3"><span class="badge risk-badge-${(anomaly.risk_level || 'medium').toLowerCase()}">${anomaly.risk_level || 'Medium'}</span></div>
+                
+                <div class="detail-modal-label">Status</div>
+                <div class="mb-3"><span class="badge status-${anomaly.status ? anomaly.status.toLowerCase().replace('_', '-') : 'new'}">${anomaly.status || 'New'}</span></div>
+                
+                <div class="detail-modal-label">Associated Alert</div>
+                <div class="mb-3">${anomaly.alert_id ? `<a href="#" onclick="viewAlert(${anomaly.alert_id})">Alert #${anomaly.alert_id}</a>` : 'No alert associated'}</div>
+            </div>
+        </div>
+        ${anomaly.recommended_action ? `
+        <div class="mt-3 p-2 rounded" style="background: rgba(59,130,246,0.1);">
+            <div class="detail-modal-label">Recommended Action</div>
+            <div>${anomaly.recommended_action}</div>
+        </div>
+        ` : ''}
+    `;
+    
+    var modal = new bootstrap.Modal(document.getElementById('anomalyDetailModal'));
+    modal.show();
+}
+
+function viewAlert(alertId) {
+    window.open('/alerts/history', '_blank');
+}
+
+// ============================================
+// Export Functions
+// ============================================
+function exportAnomalies() {
+    var csv = 'ID,Turbine,Timestamp,Anomaly Type,Confidence Score,Anomaly Score,Risk Level,Status,Severity\n';
+    for (var i = 0; i < anomalies.length; i++) {
+        var a = anomalies[i];
+        var confidence = a.ensemble_confidence || 0.5;
+        var anomalyScore = (1 - confidence) * 100;
+        csv += `${a.id},${a.turbine_id},${a.timestamp},${a.anomaly_type || 'General'},${(confidence * 100).toFixed(1)}%,${anomalyScore.toFixed(1)}%,${a.risk_level || 'Medium'},${a.status || 'New'},${a.severity || 'Medium'}\n`;
+    }
+    
+    var blob = new Blob([csv], { type: 'text/csv' });
+    var url = URL.createObjectURL(blob);
+    var a = document.createElement('a');
+    a.href = url;
+    a.download = 'anomalies_export_' + new Date().toISOString().slice(0,19) + '.csv';
+    a.click();
+    URL.revokeObjectURL(url);
+    
+    showToast('Export Complete', 'Anomalies exported to CSV', 'success');
+}
+
+function clearAllAcknowledged() {
+    if (confirm('Clear all acknowledged anomalies? This will remove them from the list.')) {
+        fetch('/api/anomalies/clear-acknowledged', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ turbine_id: currentTurbine })
+        })
+        .then(function(response) { return response.json(); })
+        .then(function(data) {
+            if (data.success) {
+                showToast('Cleared', 'Acknowledged anomalies removed', 'success');
+                loadAnomalies();
+            }
+        })
+        .catch(function(error) { console.error('Error:', error); });
+    }
+}
+
+// ============================================
+// Pagination & Search
+// ============================================
+function changePage(delta) {
+    currentPage += delta;
+    renderTable();
+}
+
+document.addEventListener('DOMContentLoaded', function() {
+    var searchInput = document.getElementById('searchAnomalies');
+    if (searchInput) {
+        searchInput.addEventListener('keyup', function() {
+            currentPage = 1;
+            renderTable();
+        });
+    }
+});
+
+function refreshAnomalies() {
+    loadAnomalies();
+}
+
+// ============================================
+// WebSocket for Real-time Updates
+// ============================================
+socket.on('connect', function() {
+    console.log('WebSocket connected - Anomaly Detection');
+    socket.emit('subscribe_turbine', { turbine_id: currentTurbine });
+});
+
+socket.on('sensor_update', function(data) {
+    if (data.turbine_id === currentTurbine && data.prediction && data.prediction.is_anomaly) {
+        loadAnomalies();
+        showToast('New Anomaly', 'Anomaly detected! Check the list.', 'warning');
+    }
+});
+
+socket.on('anomaly_update', function(data) {
+    loadAnomalies();
+});
+
+// ============================================
+// Toast Notification
+// ============================================
+function showToast(title, message, type) {
+    var toastContainer = document.getElementById('toastContainer');
+    if (!toastContainer) {
+        toastContainer = document.createElement('div');
+        toastContainer.id = 'toastContainer';
+        toastContainer.style.position = 'fixed';
+        toastContainer.style.bottom = '20px';
+        toastContainer.style.right = '20px';
+        toastContainer.style.zIndex = '1100';
+        document.body.appendChild(toastContainer);
+    }
+    
+    var toast = document.createElement('div');
+    toast.className = 'toast align-items-center text-white bg-' + (type === 'success' ? 'success' : type === 'warning' ? 'warning' : 'danger') + ' border-0';
+    toast.setAttribute('role', 'alert');
+    toast.innerHTML = `
+        <div class="d-flex">
+            <div class="toast-body">
+                <strong>${title}</strong><br>
+                <small>${message}</small>
+            </div>
+            <button type="button" class="btn-close btn-close-white me-2 m-auto" data-bs-dismiss="toast"></button>
+        </div>
+    `;
+    toastContainer.appendChild(toast);
+    var bsToast = new bootstrap.Toast(toast, { autohide: true, delay: 3000 });
+    bsToast.show();
+    toast.addEventListener('hidden.bs.toast', function() { toast.remove(); });
+}
+
+// ============================================
+// Turbine Selector
+// ============================================
+document.getElementById('turbineSelect').addEventListener('change', function() {
+    currentTurbine = parseInt(this.value);
+    currentPage = 1;
+    socket.emit('subscribe_turbine', { turbine_id: currentTurbine });
+    loadAnomalies();
+});
+
+// ============================================
+// Live Clock
+// ============================================
+function updateClock() {
+    var now = new Date();
+    document.getElementById('liveClock').innerHTML = now.toLocaleTimeString('en-US', { hour12: false });
+}
+setInterval(updateClock, 1000);
+updateClock();
+
+// ============================================
+// Initialize
+// ============================================
+document.addEventListener('DOMContentLoaded', function() {
+    initAnomalyChart();
+    loadAnomalies();
+});
+</script>
+{% endblock %}
